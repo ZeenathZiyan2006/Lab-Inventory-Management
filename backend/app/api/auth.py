@@ -39,7 +39,12 @@ def login(
             detail="Too many failed login attempts. Please wait 60 seconds before trying again."
         )
 
-    user = db.query(User).filter(User.email == form_data.username.strip().lower()).first()
+    login_identifier = form_data.username.strip().lower()
+    if login_identifier == "server":
+        login_identifier = "server@sode-edu.in"
+    elif login_identifier == "admin":
+        login_identifier = "admin@sode-edu.in"
+    user = db.query(User).filter(User.email == login_identifier).first()
     if not user or not verify_password(form_data.password, user.hashed_password):
         FAILED_LOGIN_ATTEMPTS[client_ip].append(now)
         log_audit(db, "LOGIN_FAILED", "User", details=f"Failed attempt for email {form_data.username}", ip_address=client_ip)

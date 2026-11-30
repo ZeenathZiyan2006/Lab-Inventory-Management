@@ -115,6 +115,8 @@ export const UsersPage: React.FC = () => {
     switch (r) {
       case 'ADMIN':
         return <span className="bg-purple-100 text-purple-800 text-[10px] px-2.5 py-0.5 rounded-full font-bold">Admin</span>;
+      case 'SERVER':
+        return <span className="bg-teal-100 text-teal-800 text-[10px] px-2.5 py-0.5 rounded-full font-bold">Server Controller</span>;
       case 'LAB_INSTRUCTOR':
         return <span className="bg-blue-100 text-blue-800 text-[10px] px-2.5 py-0.5 rounded-full font-bold">Lab Instructor</span>;
       case 'TECHNICIAN':
@@ -142,7 +144,7 @@ export const UsersPage: React.FC = () => {
           </p>
         </div>
 
-        {user?.role === 'ADMIN' && (
+        {(user?.role === 'ADMIN' || user?.role === 'SERVER') && (
           <button
             onClick={() => setShowAddModal(true)}
             className="flex items-center space-x-1.5 bg-navy-900 hover:bg-navy-800 text-white px-4 py-2 rounded-xl text-xs font-semibold transition shadow-md shadow-navy-900/10"
@@ -168,7 +170,7 @@ export const UsersPage: React.FC = () => {
                   <th className="py-3 px-4">Lab Scopes</th>
                   <th className="py-3 px-4">Contact Phone</th>
                   <th className="py-3 px-4 text-center">Status</th>
-                  {user?.role === 'ADMIN' && (
+                  {(user?.role === 'ADMIN' || user?.role === 'SERVER') && (
                     <th className="py-3 px-4 text-center">Action</th>
                   )}
                 </tr>
@@ -198,7 +200,7 @@ export const UsersPage: React.FC = () => {
                         </span>
                       )}
                     </td>
-                    {user?.role === 'ADMIN' && (
+                    {(user?.role === 'ADMIN' || user?.role === 'SERVER') && (
                       <td className="py-3 px-4 text-center">
                         <button
                           onClick={() => openEditModal(u)}
@@ -279,6 +281,7 @@ export const UsersPage: React.FC = () => {
                     <option value="HOD">HOD</option>
                     <option value="PRINCIPAL">Principal</option>
                     <option value="ADMIN">Administrator</option>
+                    <option value="SERVER">Server (Lab Controller)</option>
                   </select>
                 </div>
                 <div>
@@ -361,6 +364,7 @@ export const UsersPage: React.FC = () => {
                     <option value="HOD">HOD</option>
                     <option value="PRINCIPAL">Principal</option>
                     <option value="ADMIN">Administrator</option>
+                    <option value="SERVER">Server (Lab Controller)</option>
                   </select>
                 </div>
                 <div>

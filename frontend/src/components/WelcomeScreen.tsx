@@ -32,6 +32,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ user, onFinish }) 
     switch (role) {
       case 'ADMIN':
         return 'Administrator Access Verified';
+      case 'SERVER':
+        return 'Server Access Verified • Full Lab Authority';
       case 'LAB_INSTRUCTOR':
         return 'Lab Instructor Access Verified';
       case 'HOD':

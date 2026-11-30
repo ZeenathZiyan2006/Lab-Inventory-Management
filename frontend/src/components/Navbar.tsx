@@ -176,6 +176,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenQRScanner, onToggleMobileS
   const getRoleLabel = (role: UserRole) => {
     switch (role) {
       case 'ADMIN': return 'Administrator';
+      case 'SERVER': return 'Server (Lab Controller)';
       case 'LAB_INSTRUCTOR': return 'Lab Instructor';
       case 'TECHNICIAN': return 'Technician';
       case 'HOD': return 'HOD - AI & DS';

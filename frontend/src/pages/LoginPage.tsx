@@ -23,6 +23,7 @@ import {
   ChevronUp,
   UserPlus,
   CheckCircle2,
+  Server,
 } from 'lucide-react';
 
 /**
@@ -718,10 +719,19 @@ export const LoginPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setDemoUser('Thrisha', 'admin@sode-edu.in', 'Demo@123')}
-                        className="px-2 py-1 bg-[#F3E8FF] hover:bg-[#E9D5FF] text-[#6B21A8] border border-[#E9D5FF] rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left col-span-2 sm:col-span-1"
+                        className="px-2 py-1 bg-[#F3E8FF] hover:bg-[#E9D5FF] text-[#6B21A8] border border-[#E9D5FF] rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left"
                       >
                         <KeyRound className="h-3 w-3 flex-shrink-0" />
                         <span className="truncate">Thrisha (Admin)</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setDemoUser('Server (Lab Controller)', 'server@sode-edu.in', 'Demo@123')}
+                        className="px-2 py-1 bg-[#CCFBF1] hover:bg-[#99F6E4] text-[#0F766E] border border-[#99F6E4] rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left"
+                      >
+                        <Server className="h-3 w-3 flex-shrink-0 text-[#0D9488]" />
+                        <span className="truncate">Server (Controller)</span>
                       </button>
                     </div>
                   </div>

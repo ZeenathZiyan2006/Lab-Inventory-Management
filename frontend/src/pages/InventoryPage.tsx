@@ -215,7 +215,7 @@ export const InventoryPage: React.FC = () => {
   const [simulatingAssetId, setSimulatingAssetId] = useState<string>('SMVITM-AIDS-F106-PC-01');
   const [simulatingEventType, setSimulatingEventType] = useState<'overheating' | 'ram_fail' | 'healthy'>('overheating');
 
-  const canEdit = user?.role === 'LAB_INSTRUCTOR' || user?.role === 'ADMIN';
+  const canEdit = user?.role === 'LAB_INSTRUCTOR' || user?.role === 'ADMIN' || user?.role === 'SERVER';
 
   useEffect(() => {
     loadLabs();

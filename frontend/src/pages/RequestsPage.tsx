@@ -210,7 +210,7 @@ export const RequestsPage: React.FC = () => {
 
   const isHOD = user?.role === 'HOD';
   const isPrincipal = user?.role === 'PRINCIPAL';
-  const isAdmin = user?.role === 'ADMIN';
+  const isAdmin = user?.role === 'ADMIN' || user?.role === 'SERVER';
   const isApprover = isHOD || isPrincipal || isAdmin;
 
   useEffect(() => {

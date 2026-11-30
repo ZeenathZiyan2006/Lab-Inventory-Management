@@ -72,7 +72,7 @@ export const LabsPage: React.FC = () => {
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const isAdmin = user?.role === 'ADMIN';
+  const isAdmin = user?.role === 'ADMIN' || user?.role === 'SERVER';
 
   useEffect(() => {
     loadLabs();

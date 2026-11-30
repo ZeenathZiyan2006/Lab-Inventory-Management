@@ -52,67 +52,67 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: 'dashboard' as PageId,
       label: 'Dashboard',
       icon: LayoutDashboard,
-      roles: ['ADMIN', 'LAB_INSTRUCTOR', 'TECHNICIAN', 'HOD', 'PRINCIPAL']
+      roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'TECHNICIAN', 'HOD', 'PRINCIPAL']
     },
     {
       id: 'labs' as PageId,
       label: 'Laboratories',
       icon: FlaskConical,
-      roles: ['ADMIN', 'LAB_INSTRUCTOR', 'HOD', 'PRINCIPAL']
+      roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'HOD', 'PRINCIPAL']
     },
     {
       id: 'inventory' as PageId,
       label: 'Lab Inventory',
       icon: Box,
-      roles: ['ADMIN', 'LAB_INSTRUCTOR', 'HOD', 'PRINCIPAL']
+      roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'HOD', 'PRINCIPAL']
     },
     {
       id: 'faults' as PageId,
       label: 'Faults & Repairs',
       icon: Wrench,
-      roles: ['ADMIN', 'LAB_INSTRUCTOR', 'TECHNICIAN']
+      roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'TECHNICIAN']
     },
     {
       id: 'transfers' as PageId,
       label: 'Inter-Lab Transfers',
       icon: ArrowLeftRight,
-      roles: ['ADMIN', 'LAB_INSTRUCTOR', 'HOD', 'PRINCIPAL']
+      roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'HOD', 'PRINCIPAL']
     },
     {
       id: 'requests' as PageId,
       label: 'Purchase Requests',
       icon: ShoppingCart,
-      roles: ['ADMIN', 'LAB_INSTRUCTOR', 'HOD', 'PRINCIPAL']
+      roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'HOD', 'PRINCIPAL']
     },
     {
       id: 'timetable' as PageId,
       label: 'Lab Timetable',
       icon: Calendar,
-      roles: ['ADMIN', 'LAB_INSTRUCTOR']
+      roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR']
     },
     {
       id: 'ai' as PageId,
       label: 'AI Insights & Assistant',
       icon: Bot,
-      roles: ['ADMIN', 'LAB_INSTRUCTOR', 'TECHNICIAN', 'HOD', 'PRINCIPAL']
+      roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'TECHNICIAN', 'HOD', 'PRINCIPAL']
     },
     {
       id: 'reports' as PageId,
       label: 'Reports & Export',
       icon: BarChart3,
-      roles: ['ADMIN', 'LAB_INSTRUCTOR', 'HOD', 'PRINCIPAL']
+      roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'HOD', 'PRINCIPAL']
     },
     {
       id: 'users' as PageId,
       label: 'User Management',
       icon: Users,
-      roles: ['ADMIN']
+      roles: ['ADMIN', 'SERVER']
     },
     {
       id: 'audit' as PageId,
       label: 'Audit Trail',
       icon: ShieldCheck,
-      roles: ['ADMIN']
+      roles: ['ADMIN', 'SERVER']
     }
   ];
 

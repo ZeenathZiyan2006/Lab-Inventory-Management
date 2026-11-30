@@ -158,12 +158,21 @@ def seed_database(reset: bool = False):
             department_id=dept_aids.id,
             phone_number="+91 98450 55667"
         )
+        u_server = User(
+            email="server@sode-edu.in",
+            full_name="Server (Lab Controller)",
+            hashed_password=demo_pwd_hash,
+            role=UserRole.SERVER,
+            department_id=dept_aids.id,
+            phone_number="+91 98450 66778"
+        )
 
-        db.add_all([u_admin, u_instructor, u_technician, u_hod, u_principal])
+        db.add_all([u_admin, u_instructor, u_technician, u_hod, u_principal, u_server])
         db.flush()
 
-        # Assign all labs to Lab Instructor Chitrakala
+        # Assign all labs to Lab Instructor Chitrakala & Server
         u_instructor.assigned_labs = [lab1, lab2, lab3, lab4, fac1, cls1]
+        u_server.assigned_labs = [lab1, lab2, lab3, lab4, fac1, cls1]
         db.flush()
 
         # =========================================================================

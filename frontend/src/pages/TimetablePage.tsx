@@ -98,7 +98,7 @@ export const TimetablePage: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showBookModal]);
 
-  const canBook = user?.role === 'LAB_INSTRUCTOR' || user?.role === 'ADMIN';
+  const canBook = user?.role === 'LAB_INSTRUCTOR' || user?.role === 'ADMIN' || user?.role === 'SERVER';
 
   return (
     <div className="space-y-6">

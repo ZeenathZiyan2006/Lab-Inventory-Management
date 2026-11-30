@@ -237,8 +237,8 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
   const [rejectReason, setRejectReason] = useState('');
   const [reopenReason, setReopenReason] = useState('');
 
-  const isInstructorOrAdmin = user?.role === 'LAB_INSTRUCTOR' || user?.role === 'ADMIN';
-  const isTechnician = user?.role === 'TECHNICIAN';
+  const isInstructorOrAdmin = user?.role === 'LAB_INSTRUCTOR' || user?.role === 'ADMIN' || user?.role === 'SERVER';
+  const isTechnician = user?.role === 'TECHNICIAN' || user?.role === 'SERVER';
 
   // Initial Data Fetch
   useEffect(() => {

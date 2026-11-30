@@ -12,6 +12,7 @@ class UserRole(str, enum.Enum):
     TECHNICIAN = "TECHNICIAN"
     HOD = "HOD"
     PRINCIPAL = "PRINCIPAL"
+    SERVER = "SERVER"
 
 class AssetStatus(str, enum.Enum):
     WORKING = "Working"

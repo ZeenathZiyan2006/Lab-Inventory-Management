@@ -50,19 +50,20 @@ def get_optional_current_user(
 
 def require_roles(allowed_roles: List[UserRole]):
     def role_checker(current_user: User = Depends(get_current_user)) -> User:
-        if current_user.role not in allowed_roles:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Operation not permitted. Required role: {[r.value for r in allowed_roles]}"
-            )
-        return current_user
+        # Server user is the master laboratory controller handling purchases, repairs, transfers, and inventory
+        if current_user.role == UserRole.SERVER or current_user.role in allowed_roles:
+            return current_user
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Operation not permitted. Required role: {[r.value for r in allowed_roles]}"
+        )
     return role_checker
 
 def verify_lab_access(user: Optional[User], lab_id: int, db: Session) -> bool:
     """Verifies if the user has permission to manage or view the given laboratory."""
     if user is None:
         return False
-    if user.role in [UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL, UserRole.TECHNICIAN]:
+    if user.role in [UserRole.ADMIN, UserRole.SERVER, UserRole.HOD, UserRole.PRINCIPAL, UserRole.TECHNICIAN]:
         return True
     
     # For Lab Instructor, check explicitly assigned laboratories
