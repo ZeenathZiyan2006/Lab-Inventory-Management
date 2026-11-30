@@ -53,6 +53,17 @@ def _asset_to_response_dict(asset: Asset) -> dict:
         "status": asset.status,
         "qr_code": asset.qr_code,
         "is_active": asset.is_active,
+        "telemetry": {
+            "is_online": asset.telemetry.is_online,
+            "ip_address": asset.telemetry.ip_address,
+            "cpu_usage": asset.telemetry.cpu_usage,
+            "ram_usage": asset.telemetry.ram_usage,
+            "disk_usage": asset.telemetry.disk_usage,
+            "temperature": asset.telemetry.temperature,
+            "hardware_status": asset.telemetry.hardware_status,
+            "auto_detected_issue": asset.telemetry.auto_detected_issue,
+            "last_heartbeat_at": asset.telemetry.last_heartbeat_at.isoformat() if asset.telemetry.last_heartbeat_at else None
+        } if asset.telemetry else None,
         "created_at": asset.created_at,
         "updated_at": asset.updated_at
     }

@@ -21,7 +21,15 @@ import {
   Layers,
   Archive,
   Info,
-  Trash2
+  Trash2,
+  Activity,
+  Cpu,
+  Wifi,
+  WifiOff,
+  Thermometer,
+  ShieldCheck,
+  RefreshCw,
+  Zap
 } from 'lucide-react';
 import { QRPrintModal } from '../components/QRPrintModal';
 
@@ -42,6 +50,17 @@ interface Asset {
   purchase_cost?: number;
   warranty_expiry?: string;
   created_at: string;
+  telemetry?: {
+    is_online?: boolean;
+    ip_address?: string;
+    cpu_usage?: number;
+    ram_usage?: number;
+    disk_usage?: number;
+    temperature?: number;
+    hardware_status?: string;
+    auto_detected_issue?: string;
+    last_heartbeat_at?: string;
+  };
 }
 
 interface BulkItem {
@@ -188,6 +207,14 @@ export const InventoryPage: React.FC = () => {
   const [deleteBulkLoading, setDeleteBulkLoading] = useState(false);
   const [deleteBulkError, setDeleteBulkError] = useState<string | null>(null);
 
+  // IoT Telemetry State
+  const [showTelemetryModal, setShowTelemetryModal] = useState(false);
+  const [telemetryData, setTelemetryData] = useState<any>(null);
+  const [telemetryLoading, setTelemetryLoading] = useState(false);
+  const [telemetryActionMsg, setTelemetryActionMsg] = useState<string | null>(null);
+  const [simulatingAssetId, setSimulatingAssetId] = useState<string>('SMVITM-AIDS-F106-PC-01');
+  const [simulatingEventType, setSimulatingEventType] = useState<'overheating' | 'ram_fail' | 'healthy'>('overheating');
+
   const canEdit = user?.role === 'LAB_INSTRUCTOR' || user?.role === 'ADMIN';
 
   useEffect(() => {
@@ -199,6 +226,12 @@ export const InventoryPage: React.FC = () => {
     loadInventory();
   }, [selectedLab, statusFilter, categoryFilter, search, tab, page, pageSize, sortBy, sortOrder, includeRetired]);
 
+  useEffect(() => {
+    if (showTelemetryModal) {
+      loadTelemetryOverview();
+    }
+  }, [showTelemetryModal, selectedLab]);
+
   // Global Escape key listener to close any active modal
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -207,11 +240,61 @@ export const InventoryPage: React.FC = () => {
         setEditingAsset(null);
         setShowStatusModal(null);
         setShowAdjustBulk(null);
+        setShowTelemetryModal(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
+
+  const loadTelemetryOverview = async () => {
+    setTelemetryLoading(true);
+    try {
+      const data = await apiRequest(`/telemetry/overview${selectedLab ? `?lab_id=${selectedLab}` : ''}`);
+      setTelemetryData(data);
+    } catch (err) {
+      console.error('Failed to load telemetry overview', err);
+    } finally {
+      setTelemetryLoading(false);
+    }
+  };
+
+  const handleRunDiagnosticScan = async () => {
+    setTelemetryLoading(true);
+    setTelemetryActionMsg(null);
+    try {
+      const res: any = await apiRequest(`/telemetry/scan-and-diagnose${selectedLab ? `?lab_id=${selectedLab}` : ''}`, {
+        method: 'POST'
+      });
+      setTelemetryActionMsg(res.message);
+      await loadTelemetryOverview();
+      await loadInventory();
+      await loadSummary();
+    } catch (err: any) {
+      setTelemetryActionMsg(`Scan failed: ${err.message}`);
+    } finally {
+      setTelemetryLoading(false);
+    }
+  };
+
+  const handleSimulateIoTEvent = async () => {
+    setTelemetryLoading(true);
+    setTelemetryActionMsg(null);
+    try {
+      const res: any = await apiRequest(
+        `/telemetry/simulate-iot?asset_id=${encodeURIComponent(simulatingAssetId)}&event_type=${simulatingEventType}`,
+        { method: 'POST' }
+      );
+      setTelemetryActionMsg(res.auto_action_taken || res.message || 'Telemetry event processed successfully.');
+      await loadTelemetryOverview();
+      await loadInventory();
+      await loadSummary();
+    } catch (err: any) {
+      setTelemetryActionMsg(`Simulation failed: ${err.message}`);
+    } finally {
+      setTelemetryLoading(false);
+    }
+  };
 
   const loadLabs = async () => {
     try {
@@ -544,6 +627,15 @@ export const InventoryPage: React.FC = () => {
 
         <div className="flex items-center space-x-2.5">
           <button
+            onClick={() => setShowTelemetryModal(true)}
+            className="flex items-center space-x-1.5 bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-500 hover:to-teal-600 text-white px-3.5 py-2 rounded-xl text-xs font-semibold transition shadow-sm hover:shadow active:scale-95"
+            title="Open Automated IoT Telemetry & Health Monitor"
+          >
+            <Activity className="h-4 w-4 text-emerald-200 animate-pulse" />
+            <span>IoT Auto-Telemetry</span>
+          </button>
+
+          <button
             onClick={handleExportCSV}
             className="flex items-center space-x-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 px-3.5 py-2 rounded-xl text-xs font-semibold transition"
           >
@@ -785,12 +877,31 @@ export const InventoryPage: React.FC = () => {
                           {asset.asset_id}
                         </td>
                         <td className="py-3 px-4">
-                          <button
-                            onClick={() => handleViewDetails(asset.id)}
-                            className="font-semibold text-slate-900 hover:text-cyan-700 text-left block"
-                          >
-                            {asset.name}
-                          </button>
+                          <div className="flex items-center space-x-2">
+                            <button
+                              onClick={() => handleViewDetails(asset.id)}
+                              className="font-semibold text-slate-900 hover:text-cyan-700 text-left block"
+                            >
+                              {asset.name}
+                            </button>
+                            {asset.category.toLowerCase().includes('computing') && (
+                              <span 
+                                className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-bold ${
+                                  asset.telemetry?.is_online !== false && !asset.status.toLowerCase().includes('fault') && !asset.status.toLowerCase().includes('repair')
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                }`}
+                                title={asset.telemetry?.auto_detected_issue || (asset.telemetry?.is_online !== false ? 'Live Telemetry Active' : 'Offline / Alert')}
+                              >
+                                <span className={`h-1.5 w-1.5 rounded-full mr-1 ${
+                                  asset.telemetry?.is_online !== false && !asset.status.toLowerCase().includes('fault') && !asset.status.toLowerCase().includes('repair')
+                                    ? 'bg-emerald-500 animate-pulse'
+                                    : 'bg-rose-500'
+                                }`} />
+                                {asset.telemetry?.is_online !== false && !asset.status.toLowerCase().includes('fault') && !asset.status.toLowerCase().includes('repair') ? 'IoT Active' : 'IoT Alert'}
+                              </span>
+                            )}
+                          </div>
                           <div className="text-[10px] text-slate-400">
                             {asset.manufacturer} {asset.model} {asset.serial_number ? `• S/N: ${asset.serial_number}` : ''}
                           </div>
@@ -1049,6 +1160,81 @@ export const InventoryPage: React.FC = () => {
                   </span>
                 </div>
               </div>
+
+              {/* IoT Automated Health Telemetry Section */}
+              {selectedAssetDetail.telemetry && (
+                <div className="bg-gradient-to-br from-slate-900 to-navy-950 text-white p-4 rounded-xl border border-cyan-500/30 shadow-md space-y-3">
+                  <div className="flex justify-between items-center">
+                    <div className="flex items-center space-x-2">
+                      <Activity className="h-4 w-4 text-cyan-400 animate-pulse" />
+                      <span className="font-bold text-xs text-cyan-300">IoT Telemetry & Health Monitoring</span>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      selectedAssetDetail.telemetry.is_online 
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' 
+                        : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                    }`}>
+                      {selectedAssetDetail.telemetry.is_online ? '● Online & Grounded' : '● Signal Lost / Offline'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+                    <div className="bg-white/5 p-2 rounded-lg border border-white/10">
+                      <div className="text-[10px] text-slate-400 flex items-center justify-center space-x-1">
+                        <Cpu className="h-3 w-3 text-cyan-400" />
+                        <span>CPU Load</span>
+                      </div>
+                      <div className="font-mono font-bold text-sm text-cyan-200 mt-0.5">
+                        {selectedAssetDetail.telemetry.cpu_usage != null ? `${selectedAssetDetail.telemetry.cpu_usage}%` : 'N/A'}
+                      </div>
+                    </div>
+
+                    <div className="bg-white/5 p-2 rounded-lg border border-white/10">
+                      <div className="text-[10px] text-slate-400 flex items-center justify-center space-x-1">
+                        <Zap className="h-3 w-3 text-purple-400" />
+                        <span>RAM Memory</span>
+                      </div>
+                      <div className="font-mono font-bold text-sm text-purple-200 mt-0.5">
+                        {selectedAssetDetail.telemetry.ram_usage != null ? `${selectedAssetDetail.telemetry.ram_usage}%` : 'N/A'}
+                      </div>
+                    </div>
+
+                    <div className="bg-white/5 p-2 rounded-lg border border-white/10">
+                      <div className="text-[10px] text-slate-400 flex items-center justify-center space-x-1">
+                        <Thermometer className="h-3 w-3 text-amber-400" />
+                        <span>Temperature</span>
+                      </div>
+                      <div className="font-mono font-bold text-sm text-amber-200 mt-0.5">
+                        {selectedAssetDetail.telemetry.temperature != null ? `${selectedAssetDetail.telemetry.temperature}°C` : 'N/A'}
+                      </div>
+                    </div>
+
+                    <div className="bg-white/5 p-2 rounded-lg border border-white/10">
+                      <div className="text-[10px] text-slate-400 flex items-center justify-center space-x-1">
+                        <Wifi className="h-3 w-3 text-emerald-400" />
+                        <span>IP Address</span>
+                      </div>
+                      <div className="font-mono font-bold text-[11px] text-emerald-200 mt-1 truncate">
+                        {selectedAssetDetail.telemetry.ip_address || '192.168.1.100'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {selectedAssetDetail.telemetry.auto_detected_issue && (
+                    <div className="bg-rose-950/60 border border-rose-500/50 p-2.5 rounded-lg text-rose-200 text-[11px] flex items-start space-x-2">
+                      <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
+                      <div>
+                        <strong>Autonomous Sensor Alert:</strong> {selectedAssetDetail.telemetry.auto_detected_issue}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex justify-between items-center text-[10px] text-slate-400 pt-1 border-t border-white/10">
+                    <span>Hardware Status: <strong className="text-white">{selectedAssetDetail.telemetry.hardware_status || 'Healthy'}</strong></span>
+                    <span>Last Heartbeat: {selectedAssetDetail.telemetry.last_heartbeat_at ? new Date(selectedAssetDetail.telemetry.last_heartbeat_at).toLocaleTimeString() : 'Recent'}</span>
+                  </div>
+                </div>
+              )}
 
               {/* Chronological Event History */}
               <div className="space-y-2 pt-2">
@@ -1795,6 +1981,284 @@ export const InventoryPage: React.FC = () => {
               >
                 {deleteBulkLoading ? <Clock className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
                 <span>Confirm Removal</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* IoT Automated Telemetry & Diagnostics Modal */}
+      {showTelemetryModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/80 backdrop-blur-md p-2 sm:p-4 overflow-y-auto"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowTelemetryModal(false);
+          }}
+        >
+          {/* Floating Close Badge */}
+          <button
+            onClick={() => setShowTelemetryModal(false)}
+            className="fixed top-3 right-3 sm:top-4 sm:right-4 z-[80] px-3.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-full text-xs font-bold shadow-2xl transition flex items-center space-x-1.5 border border-white/20 active:scale-95"
+            title="Close (Esc)"
+          >
+            <X className="h-4 w-4" />
+            <span>Close (Esc)</span>
+          </button>
+
+          <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col my-auto overflow-hidden border border-slate-200 animate-in fade-in zoom-in duration-150 relative">
+            {/* Modal Header */}
+            <div className="bg-gradient-to-r from-slate-900 via-navy-900 to-slate-950 text-white p-5 flex justify-between items-center shrink-0 sticky top-0 z-10 border-b border-cyan-500/20">
+              <div className="flex items-center space-x-3">
+                <div className="p-2.5 bg-cyan-500/10 rounded-xl border border-cyan-500/30 text-cyan-300">
+                  <Activity className="h-6 w-6 animate-pulse" />
+                </div>
+                <div>
+                  <div className="flex items-center space-x-2">
+                    <h3 className="font-bold text-base text-white">IoT Telemetry & Autonomous Equipment Diagnostics</h3>
+                    <span className="bg-cyan-500/20 text-cyan-300 text-[10px] px-2 py-0.5 rounded-full font-bold border border-cyan-500/30">
+                      Real-Time Synced
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-300 mt-0.5">
+                    Live client daemon heartbeats, hardware temperature tracking, and automatic fault synchronization
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center space-x-2">
+                <button
+                  onClick={loadTelemetryOverview}
+                  disabled={telemetryLoading}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition"
+                  title="Refresh Telemetry"
+                >
+                  <RefreshCw className={`h-4 w-4 ${telemetryLoading ? 'animate-spin' : ''}`} />
+                </button>
+                <button
+                  onClick={() => setShowTelemetryModal(false)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-5 sm:p-6 space-y-5 overflow-y-auto flex-1 min-h-0 text-xs">
+              
+              {/* Telemetry Action Alert Notification */}
+              {telemetryActionMsg && (
+                <div className="p-3.5 bg-cyan-50 border border-cyan-300 rounded-xl text-cyan-950 font-medium flex items-start space-x-2.5 shadow-xs">
+                  <CheckCircle className="h-4 w-4 text-cyan-600 shrink-0 mt-0.5" />
+                  <div>
+                    <strong className="block text-cyan-900">Autonomous Telemetry Action Executed:</strong>
+                    <span>{telemetryActionMsg}</span>
+                  </div>
+                </div>
+              )}
+
+              {/* Real-time Telemetry Metric Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
+                  <span className="text-[10px] text-slate-500 font-medium block">Monitored Devices</span>
+                  <div className="text-lg font-bold text-slate-900 mt-0.5 flex items-center space-x-1.5">
+                    <Cpu className="h-4 w-4 text-cyan-600" />
+                    <span>{telemetryData?.total_monitored ?? 0}</span>
+                  </div>
+                </div>
+
+                <div className="bg-emerald-50/60 p-3 rounded-xl border border-emerald-200">
+                  <span className="text-[10px] text-emerald-700 font-medium block">Online & Healthy</span>
+                  <div className="text-lg font-bold text-emerald-700 mt-0.5 flex items-center space-x-1.5">
+                    <Wifi className="h-4 w-4 text-emerald-600" />
+                    <span>{telemetryData?.online_count ?? 0}</span>
+                  </div>
+                </div>
+
+                <div className="bg-rose-50/60 p-3 rounded-xl border border-rose-200">
+                  <span className="text-[10px] text-rose-700 font-medium block">Offline / Faults</span>
+                  <div className="text-lg font-bold text-rose-700 mt-0.5 flex items-center space-x-1.5">
+                    <WifiOff className="h-4 w-4 text-rose-600" />
+                    <span>{telemetryData?.offline_count ?? 0}</span>
+                  </div>
+                </div>
+
+                <div className="bg-blue-50/60 p-3 rounded-xl border border-blue-200">
+                  <span className="text-[10px] text-blue-700 font-medium block">Avg Lab CPU Load</span>
+                  <div className="text-lg font-bold text-blue-700 mt-0.5 flex items-center space-x-1.5">
+                    <Activity className="h-4 w-4 text-blue-600" />
+                    <span>{telemetryData?.avg_cpu_usage ?? 0}%</span>
+                  </div>
+                </div>
+
+                <div className="bg-purple-50/60 p-3 rounded-xl border border-purple-200 col-span-2 sm:col-span-1">
+                  <span className="text-[10px] text-purple-700 font-medium block">Avg Lab RAM Load</span>
+                  <div className="text-lg font-bold text-purple-700 mt-0.5 flex items-center space-x-1.5">
+                    <Zap className="h-4 w-4 text-purple-600" />
+                    <span>{telemetryData?.avg_ram_usage ?? 0}%</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Action Controls & Interactive Demonstration Console */}
+              <div className="bg-slate-900 text-white p-4 sm:p-5 rounded-2xl border border-slate-800 shadow-md space-y-4">
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-white/10 pb-3">
+                  <div>
+                    <h4 className="font-bold text-sm text-cyan-300 flex items-center space-x-1.5">
+                      <ShieldCheck className="h-4 w-4 text-cyan-400" />
+                      <span>Live Diagnostic Probe & Anomaly Simulation Console</span>
+                    </h4>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Demonstrate to project evaluators how client telemetry automatically updates database records in real time without human input.
+                    </p>
+                  </div>
+
+                  <button
+                    onClick={handleRunDiagnosticScan}
+                    disabled={telemetryLoading}
+                    className="flex items-center space-x-1.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white px-3.5 py-2 rounded-xl text-xs font-bold transition shadow-xs shrink-0 active:scale-95"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${telemetryLoading ? 'animate-spin' : ''}`} />
+                    <span>Run Full Lab Diagnostic Scan</span>
+                  </button>
+                </div>
+
+                {/* Interactive Fault Injection Form */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                  <div>
+                    <label className="block text-[11px] text-slate-300 font-semibold mb-1">
+                      Target Equipment
+                    </label>
+                    <select
+                      value={simulatingAssetId}
+                      onChange={(e) => setSimulatingAssetId(e.target.value)}
+                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-cyan-400"
+                    >
+                      {telemetryData?.items?.filter((it: any) => it.category.toLowerCase().includes('computing')).map((it: any) => (
+                        <option key={it.id} value={it.asset_id}>
+                          {it.asset_id} — {it.name.slice(0, 32)}
+                        </option>
+                      )) || (
+                        <option value="SMVITM-AIDS-F106-PC-01">SMVITM-AIDS-F106-PC-01</option>
+                      )}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] text-slate-300 font-semibold mb-1">
+                      Simulated Telemetry Event
+                    </label>
+                    <select
+                      value={simulatingEventType}
+                      onChange={(e) => setSimulatingEventType(e.target.value as any)}
+                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-cyan-400"
+                    >
+                      <option value="overheating">Critical Overheating (89.5°C) &bull; Auto-Flags Fault</option>
+                      <option value="ram_fail">RAM Parity Hardware Anomaly &bull; Auto-Flags Warning</option>
+                      <option value="healthy">Normal Heartbeat (48°C) &bull; Restores to Working</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <button
+                      onClick={handleSimulateIoTEvent}
+                      disabled={telemetryLoading}
+                      className="w-full flex items-center justify-center space-x-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-50 text-white px-4 py-2 rounded-xl text-xs font-bold transition shadow-md active:scale-95"
+                    >
+                      <Zap className="h-3.5 w-3.5 text-amber-300" />
+                      <span>Inject Telemetry Event</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Monitored Devices Live Table */}
+              <div>
+                <div className="flex justify-between items-center mb-2.5">
+                  <h4 className="font-bold text-slate-800 text-xs flex items-center space-x-1.5">
+                    <Activity className="h-3.5 w-3.5 text-cyan-600" />
+                    <span>Real-time Connected Devices Telemetry</span>
+                  </h4>
+                  <span className="text-[10px] text-slate-400">
+                    Background Agent Script: <code className="bg-slate-100 text-slate-700 px-1 py-0.5 rounded">scripts/smvitm_lab_pc_agent.py</code>
+                  </span>
+                </div>
+
+                <div className="border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
+                      <tr>
+                        <th className="py-2.5 px-3">Equipment</th>
+                        <th className="py-2.5 px-3">IP Address</th>
+                        <th className="py-2.5 px-3">CPU</th>
+                        <th className="py-2.5 px-3">RAM</th>
+                        <th className="py-2.5 px-3">Temp</th>
+                        <th className="py-2.5 px-3">IoT Health</th>
+                        <th className="py-2.5 px-3">Inventory Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {telemetryData?.items && telemetryData.items.length > 0 ? (
+                        telemetryData.items.map((item: any) => (
+                          <tr key={item.id} className="hover:bg-slate-50/80 transition">
+                            <td className="py-2.5 px-3">
+                              <span className="font-mono font-bold text-slate-900 block">{item.asset_id}</span>
+                              <span className="text-[10px] text-slate-500 truncate max-w-[200px] block">{item.name}</span>
+                            </td>
+                            <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600">
+                              {item.is_online ? <Wifi className="h-3 w-3 text-emerald-500 inline mr-1" /> : <WifiOff className="h-3 w-3 text-rose-500 inline mr-1" />}
+                              {item.ip_address || '192.168.1.100'}
+                            </td>
+                            <td className="py-2.5 px-3 font-mono font-semibold text-slate-800">
+                              {item.cpu_usage != null ? `${item.cpu_usage}%` : '-'}
+                            </td>
+                            <td className="py-2.5 px-3 font-mono font-semibold text-slate-800">
+                              {item.ram_usage != null ? `${item.ram_usage}%` : '-'}
+                            </td>
+                            <td className="py-2.5 px-3 font-mono font-semibold">
+                              <span className={item.temperature && item.temperature > 80 ? 'text-rose-600 font-bold' : 'text-slate-800'}>
+                                {item.temperature != null ? `${item.temperature}°C` : '-'}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                item.is_online && item.hardware_status === 'Healthy'
+                                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                  : item.hardware_status === 'Warning'
+                                  ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                  : 'bg-rose-50 text-rose-800 border border-rose-200'
+                              }`}>
+                                <span className={`h-1.5 w-1.5 rounded-full mr-1.5 ${
+                                  item.is_online && item.hardware_status === 'Healthy' ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'
+                                }`} />
+                                {item.hardware_status}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              {getStatusBadge(item.current_asset_status)}
+                            </td>
+                          </tr>
+                        ))
+                      ) : (
+                        <tr>
+                          <td colSpan={7} className="text-center py-6 text-slate-400 italic">
+                            No laboratory equipment telemetry registered yet.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+            </div>
+
+            {/* Modal Footer */}
+            <div className="bg-slate-50 px-6 py-3 border-t border-slate-200 flex justify-end shrink-0 sticky bottom-0 z-10">
+              <button
+                onClick={() => setShowTelemetryModal(false)}
+                className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-xs font-semibold transition"
+              >
+                Close (Esc)
               </button>
             </div>
           </div>

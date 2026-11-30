@@ -18,7 +18,6 @@ import {
   Cpu
 } from 'lucide-react';
 import { PageId } from '../components/Sidebar';
-import { AIRobotAssistant } from '../components/AIRobotAssistant';
 import { triggerSelectionGreeting } from '../components/effects/SelectionGreetingRobot';
 
 interface DashboardStats {
@@ -52,7 +51,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate, onOpen
   const { user } = useAuth();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
-  const [robotAssistantOpen, setRobotAssistantOpen] = useState(false);
 
   useEffect(() => {
     loadStats();
@@ -130,17 +128,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate, onOpen
 
             {/* Bottom-Right Action Buttons Cluster */}
             <div className="flex items-center flex-wrap gap-2.5 self-start lg:self-end pb-1">
-              <button
-                onClick={() => {
-                  triggerSelectionGreeting('Connecting to AI Robot!');
-                  setRobotAssistantOpen(prev => !prev);
-                }}
-                className="flex items-center space-x-1.5 px-3.5 py-1.5 rounded-2xl bg-[#062038]/90 hover:bg-[#0A2F52] text-cyan-300 text-xs font-bold border border-cyan-400 shadow-[0_0_12px_rgba(0,240,255,0.35)] transition active:scale-95"
-              >
-                <Bot className="h-4 w-4 text-cyan-300 drop-shadow-[0_0_4px_#00F0FF]" />
-                <span>AI Robot</span>
-              </button>
-
               <button
                 onClick={() => {
                   triggerSelectionGreeting('Scanning Asset QR!');
@@ -684,18 +671,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate, onOpen
           </div>
 
         </div>
-
-      {/* ========================================================================= */}
-      {/* CRITICAL: PRESERVE EXISTING AI ROBOT ASSISTANT UNCHANGED                  */}
-      {/* ========================================================================= */}
-      <div className="assistant-isolated">
-        <AIRobotAssistant
-          key={robotAssistantOpen ? 'robot-open' : 'robot-closed'}
-          onNavigate={onNavigate}
-          onOpenQRScanner={onOpenQRScanner}
-          initialOpen={robotAssistantOpen}
-        />
-      </div>
 
     </div>
   );

@@ -199,6 +199,7 @@ class AssetResponse(BaseModel):
     status: AssetStatus
     qr_code: str
     is_active: bool
+    telemetry: Optional[dict] = None
     created_at: datetime
     updated_at: datetime
 
@@ -817,4 +818,45 @@ class DemandForecastResponse(BaseModel):
     recommended_replenishment: int
     prediction_horizon: str
     confidence_level: str
+
+class TelemetryHeartbeatRequest(BaseModel):
+    asset_id: str
+    is_healthy: bool = True
+    ip_address: Optional[str] = None
+    cpu_usage: Optional[float] = None
+    ram_usage: Optional[float] = None
+    disk_usage: Optional[float] = None
+    temperature: Optional[float] = None
+    hardware_status: Optional[str] = "Healthy"
+    detected_issue: Optional[str] = None
+
+class TelemetryItemResponse(BaseModel):
+    id: int
+    asset_id: str
+    name: str
+    category: str
+    lab_id: int
+    lab_name: str
+    location_in_lab: Optional[str] = None
+    is_online: bool
+    hardware_status: str
+    cpu_usage: Optional[float] = None
+    ram_usage: Optional[float] = None
+    disk_usage: Optional[float] = None
+    temperature: Optional[float] = None
+    auto_detected_issue: Optional[str] = None
+    last_heartbeat_at: Optional[datetime] = None
+    current_asset_status: str
+
+class TelemetryLabOverview(BaseModel):
+    total_monitored: int
+    online_count: int
+    offline_count: int
+    warning_count: int
+    critical_count: int
+    avg_cpu_usage: float
+    avg_ram_usage: float
+    recent_auto_faults: List[dict] = []
+    items: List[TelemetryItemResponse] = []
+
     limitations_notice: str

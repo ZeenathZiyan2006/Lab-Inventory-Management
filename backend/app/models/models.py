@@ -77,6 +77,22 @@ class PurchaseStatus(str, enum.Enum):
     AWAITING_PROCUREMENT = "Awaiting Procurement"
     PROCURED = "Procured"
 
+class EWasteStatus(str, enum.Enum):
+    IDENTIFIED = "Identified"
+    APPROVED = "Approved for Condemnation"
+    DISPATCHED = "Dispatched to Recycler"
+    RECYCLED = "Recycled & Destroyed"
+
+class EWasteCategory(str, enum.Enum):
+    COMPUTING = "Computing Equipment (CPU/Laptops/Servers)"
+    DISPLAYS = "Monitors & Displays (LCD/LED/CRT)"
+    BATTERIES = "UPS & Lead-Acid Batteries"
+    BOARDS_PCB = "Printed Circuit Boards & RAM"
+    CABLING = "Cables, Adapters & Networking"
+    LAB_APPARATUS = "Electronic Lab Instruments & Sensors"
+    PRINTERS_CONSUMABLES = "Printers, Cartridges & Scanners"
+    OTHER = "Other Electronic Scrap"
+
 # Many-to-many link between user (lab instructors) and laboratories
 user_lab_access = Table(
     'user_lab_access',
@@ -157,6 +173,58 @@ class Asset(Base):
     laboratory = relationship("Laboratory", back_populates="assets")
     history = relationship("InventoryHistory", back_populates="asset", cascade="all, delete-orphan")
     fault_reports = relationship("FaultReport", back_populates="asset")
+    telemetry = relationship("AssetTelemetry", back_populates="asset", uselist=False, cascade="all, delete-orphan")
+
+class AssetTelemetry(Base):
+    __tablename__ = "asset_telemetry"
+
+    id = Column(Integer, primary_key=True, index=True)
+    asset_id = Column(Integer, ForeignKey("assets.id", ondelete="CASCADE"), unique=True, index=True, nullable=False)
+    is_online = Column(Boolean, default=True)
+    ip_address = Column(String(50), nullable=True)
+    cpu_usage = Column(Float, nullable=True)
+    ram_usage = Column(Float, nullable=True)
+    disk_usage = Column(Float, nullable=True)
+    temperature = Column(Float, nullable=True)
+    hardware_status = Column(String(50), default="Healthy")  # "Healthy", "Warning", "Critical", "Offline"
+    auto_detected_issue = Column(String(255), nullable=True)
+    last_heartbeat_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    asset = relationship("Asset", back_populates="telemetry")
+
+class EWasteItem(Base):
+    __tablename__ = "ewaste_records"
+
+    id = Column(Integer, primary_key=True, index=True)
+    batch_number = Column(String(50), index=True, nullable=True)
+    item_name = Column(String(150), nullable=False)
+    category = Column(Enum(EWasteCategory), default=EWasteCategory.COMPUTING, nullable=False)
+    asset_id = Column(Integer, ForeignKey("assets.id", ondelete="SET NULL"), nullable=True)
+    lab_id = Column(Integer, ForeignKey("laboratories.id"), nullable=False)
+    serial_number = Column(String(100), nullable=True)
+    estimated_weight_kg = Column(Float, default=1.0)
+    hazardous_substances = Column(String(150), nullable=True)
+    reason_for_condemnation = Column(Text, nullable=False)
+    status = Column(Enum(EWasteStatus), default=EWasteStatus.IDENTIFIED, nullable=False)
+
+    approved_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    approval_notes = Column(Text, nullable=True)
+    approval_date = Column(DateTime, nullable=True)
+
+    recycler_name = Column(String(150), nullable=True)
+    recycler_license_no = Column(String(100), nullable=True)
+    gate_pass_number = Column(String(50), nullable=True)
+    salvage_value = Column(Float, default=0.0)
+    certificate_url = Column(String(255), nullable=True)
+    disposal_date = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    asset = relationship("Asset", backref="ewaste_record")
+    laboratory = relationship("Laboratory")
+    approved_by = relationship("User", foreign_keys=[approved_by_id])
 
 class BulkInventory(Base):
     __tablename__ = "bulk_inventory"

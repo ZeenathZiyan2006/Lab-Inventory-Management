@@ -21,6 +21,8 @@ from app.api.reports import router as reports_router
 from app.api.notifications import router as notifications_router
 from app.api.ai import router as ai_router
 from app.api.audit import router as audit_router
+from app.api.telemetry import router as telemetry_router
+from app.api.ewaste import router as ewaste_router
 
 logger = logging.getLogger("uvicorn")
 
@@ -81,6 +83,8 @@ app.include_router(reports_router, prefix="/api")
 app.include_router(notifications_router, prefix="/api")
 app.include_router(ai_router, prefix="/api")
 app.include_router(audit_router, prefix="/api")
+app.include_router(telemetry_router, prefix="/api")
+app.include_router(ewaste_router, prefix="/api")
 
 @app.get("/api/health", tags=["Health"])
 def health_check():

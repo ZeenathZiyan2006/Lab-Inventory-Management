@@ -215,7 +215,6 @@ export const TransfersPage: React.FC = () => {
         setShowApprovalModal(null);
         setShowDispatchModal(null);
         setShowReceiveModal(null);
-        setShowHistoryModal(null);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
