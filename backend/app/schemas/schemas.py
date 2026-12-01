@@ -70,7 +70,7 @@ class UserResponse(BaseModel):
     department_id: Optional[int] = None
     phone_number: Optional[str] = None
     is_active: bool
-    created_at: datetime
+    created_at: Optional[datetime] = None
     assigned_labs: List[int] = []
 
     class Config:

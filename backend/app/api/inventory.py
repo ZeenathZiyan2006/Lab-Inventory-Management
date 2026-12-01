@@ -383,13 +383,13 @@ def update_asset_status(
 
     # Validated transition matrix check
     allowed_next = VALID_TRANSITIONS.get(prev_status, [])
-    # Only Admin can reactivate retired assets
-    if prev_status == AssetStatus.RETIRED and current_user.role != UserRole.ADMIN:
+    # Only Admin or Server can reactivate retired assets
+    if prev_status == AssetStatus.RETIRED and current_user.role not in [UserRole.ADMIN, UserRole.SERVER]:
         raise HTTPException(
             status_code=400,
-            detail=f"Asset {asset.asset_id} is retired. Only an Administrator can reactivate retired equipment."
+            detail=f"Asset {asset.asset_id} is retired. Only an Administrator or Server controller can reactivate retired equipment."
         )
-    elif prev_status != AssetStatus.RETIRED and payload.status not in allowed_next and current_user.role != UserRole.ADMIN:
+    elif prev_status != AssetStatus.RETIRED and payload.status not in allowed_next and current_user.role not in [UserRole.ADMIN, UserRole.SERVER]:
         raise HTTPException(
             status_code=400,
             detail=f"Invalid transition from '{prev_status.value}' to '{payload.status.value}'. Allowed transitions: {[s.value for s in allowed_next]}"
@@ -578,8 +578,8 @@ def remove_asset(
     removal_reason = (reason or "").strip() or "Equipment decommissioned and removed by faculty/administrator"
     prev_status = asset.status.value if asset.status else "WORKING"
 
-    # Optional permanent deletion for Admin if no linked records exist
-    if permanent and current_user.role == UserRole.ADMIN:
+    # Optional permanent deletion for Admin / Server if no linked records exist
+    if permanent and current_user.role in [UserRole.ADMIN, UserRole.SERVER]:
         has_faults = db.query(FaultReport).filter(FaultReport.asset_id == asset.id).first()
         has_transfers = db.query(TransferRequest).filter(TransferRequest.asset_id == asset.id).first()
         if not has_faults and not has_transfers:

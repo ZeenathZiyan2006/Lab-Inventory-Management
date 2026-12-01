@@ -54,7 +54,7 @@ def get_laboratories(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    if current_user.role in [UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL, UserRole.TECHNICIAN]:
+    if current_user.role in [UserRole.ADMIN, UserRole.SERVER, UserRole.HOD, UserRole.PRINCIPAL, UserRole.TECHNICIAN]:
         labs = db.query(Laboratory).filter(Laboratory.is_active == True).all()
     else:
         labs = [l for l in current_user.assigned_labs if l.is_active]

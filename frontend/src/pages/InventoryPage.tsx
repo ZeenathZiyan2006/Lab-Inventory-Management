@@ -1474,7 +1474,7 @@ export const InventoryPage: React.FC = () => {
                   {(ALLOWED_TRANSITIONS[showStatusModal.status] || ['Working', 'Fault reported', 'Under repair', 'Damaged', 'Missing', 'Retired']).map(st => (
                     <option key={st} value={st}>{st}</option>
                   ))}
-                  {user?.role === 'ADMIN' && (
+                  {(user?.role === 'ADMIN' || user?.role === 'SERVER') && (
                     <option value="Working">Working (Admin Override)</option>
                   )}
                 </select>
@@ -1866,7 +1866,7 @@ export const InventoryPage: React.FC = () => {
                 />
               </div>
 
-              {user?.role === 'ADMIN' && (
+              {(user?.role === 'ADMIN' || user?.role === 'SERVER') && (
                 <label className="flex items-start space-x-2 text-xs text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-200 cursor-pointer">
                   <input
                     type="checkbox"

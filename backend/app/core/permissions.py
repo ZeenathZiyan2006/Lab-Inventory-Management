@@ -48,6 +48,12 @@ def get_optional_current_user(
     except Exception:
         return None
 
+ADMIN_ROLES = {UserRole.ADMIN, UserRole.SERVER}
+
+def is_admin_or_server(user: Optional[User]) -> bool:
+    """Returns True if the user is an institutional Administrator or master Server controller."""
+    return user is not None and user.role in ADMIN_ROLES
+
 def require_roles(allowed_roles: List[UserRole]):
     def role_checker(current_user: User = Depends(get_current_user)) -> User:
         # Server user is the master laboratory controller handling purchases, repairs, transfers, and inventory

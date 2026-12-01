@@ -14,8 +14,8 @@ def get_user_emails(
     current_user: User = Depends(get_current_user)
 ):
     """Retrieves institutional email messages for the currently authenticated user."""
-    # Admins can view all emails, other roles view emails sent to their institutional address
-    if current_user.role == UserRole.ADMIN:
+    # Admins and Server controllers can view all emails, other roles view emails sent to their institutional address
+    if current_user.role in [UserRole.ADMIN, UserRole.SERVER]:
         return get_dispatched_emails(None)
     return get_dispatched_emails(current_user.email)
 

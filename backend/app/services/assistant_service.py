@@ -11,7 +11,7 @@ def process_assistant_query(query: str, user: User, db: Session) -> Dict[str, An
     q = query.lower().strip()
     
     # Identify authorized laboratory IDs for the current user
-    if user.role in [UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL, UserRole.TECHNICIAN]:
+    if user.role in [UserRole.ADMIN, UserRole.SERVER, UserRole.HOD, UserRole.PRINCIPAL, UserRole.TECHNICIAN]:
         authorized_labs = db.query(Laboratory).all()
     else:
         authorized_labs = user.assigned_labs

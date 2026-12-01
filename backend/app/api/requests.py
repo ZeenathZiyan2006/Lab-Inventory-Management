@@ -394,8 +394,8 @@ def approve_or_reject_purchase(
     if req.status not in [PurchaseStatus.PENDING_APPROVAL, PurchaseStatus.UNDER_REVIEW, PurchaseStatus.MORE_INFO_REQUESTED]:
         raise HTTPException(status_code=400, detail=f"Request is in '{req.status.value}' state and cannot be reviewed")
 
-    # Anti-Self-Approval Guard: Requester cannot approve their own purchase request unless Administrator
-    if current_user.id == req.requested_by_id and current_user.role != UserRole.ADMIN:
+    # Anti-Self-Approval Guard: Requester cannot approve their own purchase request unless Administrator/Server
+    if current_user.id == req.requested_by_id and current_user.role not in [UserRole.ADMIN, UserRole.SERVER]:
         raise HTTPException(
             status_code=403,
             detail="Conflict of Interest: You cannot approve your own purchase request. Review must be conducted by HOD or Principal."
@@ -424,7 +424,7 @@ def approve_or_reject_purchase(
 
             # Policy check: High value purchases (e.g. > Rs 25,000) or Institutional items require Principal endorsement
             cost = req.estimated_total_cost or req.estimated_cost or 0.0
-            if cost > 25000 and current_user.role != UserRole.ADMIN:
+            if cost > 25000 and current_user.role not in [UserRole.ADMIN, UserRole.SERVER]:
                 req.status = PurchaseStatus.UNDER_REVIEW
                 create_notification(
                     db,

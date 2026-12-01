@@ -587,7 +587,7 @@ def verify_repair_completion(
         raise HTTPException(status_code=403, detail="Not authorized for this laboratory")
 
     # Anti-Self-Verification rule: A technician must not verify their own completed repair
-    if current_user.id == repair.technician_id and current_user.role != UserRole.ADMIN:
+    if current_user.id == repair.technician_id and current_user.role not in [UserRole.ADMIN, UserRole.SERVER]:
         raise HTTPException(
             status_code=403,
             detail="Conflict of Interest: A technician cannot verify their own completed repair. Verification must be performed by the authorized Lab Instructor."

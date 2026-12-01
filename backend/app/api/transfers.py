@@ -298,7 +298,7 @@ def request_transfer(
             FaultReport.asset_id == asset.id,
             FaultReport.status.notin_([FaultStatus.CLOSED, FaultStatus.REJECTED])
         ).count()
-        if open_faults > 0 and current_user.role != UserRole.ADMIN:
+        if open_faults > 0 and current_user.role not in [UserRole.ADMIN, UserRole.SERVER]:
             raise HTTPException(
                 status_code=400,
                 detail=f"Equipment {asset.asset_id} has {open_faults} open fault ticket(s). Cannot transfer faulty equipment without administrative exception."
@@ -394,7 +394,7 @@ def submit_draft_transfer(
         raise HTTPException(status_code=404, detail="Transfer request not found")
     if transfer.status != TransferStatus.DRAFT:
         raise HTTPException(status_code=400, detail="Only draft transfers can be submitted")
-    if transfer.requested_by_id != current_user.id and current_user.role != UserRole.ADMIN:
+    if transfer.requested_by_id != current_user.id and current_user.role not in [UserRole.ADMIN, UserRole.SERVER]:
         raise HTTPException(status_code=403, detail="Only the author can submit this draft")
 
     prev_status = transfer.status.value
@@ -435,8 +435,8 @@ def approve_or_reject_transfer(
     if transfer.status not in [TransferStatus.PENDING_APPROVAL, TransferStatus.AWAITING_APPROVAL]:
         raise HTTPException(status_code=400, detail=f"Transfer request is in '{transfer.status.value}' and cannot be reviewed")
 
-    # Anti-Self-Approval Guard: Requester cannot approve their own transfer unless Administrator
-    if current_user.id == transfer.requested_by_id and current_user.role != UserRole.ADMIN:
+    # Anti-Self-Approval Guard: Requester cannot approve their own transfer unless Administrator/Server
+    if current_user.id == transfer.requested_by_id and current_user.role not in [UserRole.ADMIN, UserRole.SERVER]:
         raise HTTPException(
             status_code=403,
             detail="Conflict of Interest: You cannot approve your own transfer request. Approval must be conducted by Department HOD or Principal."
@@ -516,9 +516,9 @@ def approve_or_reject_transfer(
                     link="/transfers"
                 )
 
-        elif current_user.role in [UserRole.PRINCIPAL, UserRole.ADMIN]:
+        elif current_user.role in [UserRole.PRINCIPAL, UserRole.ADMIN, UserRole.SERVER]:
             # Enforce prerequisite check: HOD approval required if flagged
-            if transfer.requires_hod_approval and transfer.hod_approval_status != "Approved" and current_user.role != UserRole.ADMIN:
+            if transfer.requires_hod_approval and transfer.hod_approval_status != "Approved" and current_user.role not in [UserRole.ADMIN, UserRole.SERVER]:
                 raise HTTPException(
                     status_code=400,
                     detail="Department HOD endorsement is strictly required before Principal executive sanction can be granted."
@@ -565,7 +565,7 @@ def approve_or_reject_transfer(
             transfer.hod_approval_status = "Rejected"
             transfer.hod_approved_by_id = current_user.id
             transfer.hod_remarks = payload.rejection_reason
-        elif current_user.role in [UserRole.PRINCIPAL, UserRole.ADMIN]:
+        elif current_user.role in [UserRole.PRINCIPAL, UserRole.ADMIN, UserRole.SERVER]:
             transfer.principal_approval_status = "Rejected"
             transfer.principal_approved_by_id = current_user.id
             transfer.principal_remarks = payload.rejection_reason
@@ -819,7 +819,7 @@ def cancel_transfer(
         raise HTTPException(status_code=404, detail="Transfer not found")
     if transfer.status in [TransferStatus.DISPATCHED, TransferStatus.COMPLETED]:
         raise HTTPException(status_code=400, detail="Cannot cancel transfer that has already been dispatched or completed")
-    if transfer.requested_by_id != current_user.id and current_user.role != UserRole.ADMIN:
+    if transfer.requested_by_id != current_user.id and current_user.role not in [UserRole.ADMIN, UserRole.SERVER]:
         raise HTTPException(status_code=403, detail="Only requester or admin may cancel this request")
 
     prev_status = transfer.status.value

@@ -125,7 +125,7 @@ def _resolve_asset_data(asset: Asset, current_user: Optional[User], db: Session)
         "serial_number": asset.serial_number,
         "purchase_date": asset.purchase_date.strftime("%Y-%m-%d") if asset.purchase_date else None,
         "can_report_fault": current_user is not None,
-        "can_edit": ((current_user.role == UserRole.ADMIN) if current_user else False) or is_assigned,
+        "can_edit": ((current_user.role in [UserRole.ADMIN, UserRole.SERVER]) if current_user else False) or is_assigned,
         "is_authenticated": current_user is not None,
         "recent_history": [
             {
@@ -167,7 +167,7 @@ def _resolve_bulk_data(bulk: BulkInventory, current_user: Optional[User], db: Se
         "under_repair_quantity": bulk.under_repair_quantity,
         "min_threshold": bulk.min_threshold,
         "is_low_stock": bulk.working_quantity < bulk.min_threshold,
-        "can_edit": ((current_user.role == UserRole.ADMIN) if current_user else False) or is_assigned,
+        "can_edit": ((current_user.role in [UserRole.ADMIN, UserRole.SERVER]) if current_user else False) or is_assigned,
         "is_authenticated": current_user is not None
     }
 

@@ -18,7 +18,7 @@ def get_dashboard_stats(
 ) -> Dict[str, Any]:
     """Provides role-customized, real database-backed aggregate metrics."""
     # Scope check
-    if current_user.role in [UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL, UserRole.TECHNICIAN]:
+    if current_user.role in [UserRole.ADMIN, UserRole.SERVER, UserRole.HOD, UserRole.PRINCIPAL, UserRole.TECHNICIAN]:
         authorized_labs = db.query(Laboratory).all()
     else:
         authorized_labs = current_user.assigned_labs

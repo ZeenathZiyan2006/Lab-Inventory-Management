@@ -111,7 +111,7 @@ export const LabsPage: React.FC = () => {
     try {
       const data = await apiRequest<UserSummary[]>('/users');
       // Filter users who can be lab instructors
-      setInstructors(data.filter(u => u.role === 'LAB_INSTRUCTOR' || u.role === 'ADMIN'));
+      setInstructors(data.filter(u => u.role === 'LAB_INSTRUCTOR' || u.role === 'ADMIN' || u.role === 'SERVER'));
     } catch (err) {
       console.error('Could not load instructors list:', err);
     }

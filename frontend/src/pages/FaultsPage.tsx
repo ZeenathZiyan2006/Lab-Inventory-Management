@@ -648,7 +648,7 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
     setVerifyError(null);
 
     // Anti-Self-Verification check on client UI
-    if (user?.id === showVerifyModal.repair_job.technician_id && user?.role !== 'ADMIN') {
+    if (user?.id === showVerifyModal.repair_job.technician_id && user?.role !== 'ADMIN' && user?.role !== 'SERVER') {
       setVerifyError('Anti-Self-Verification Guard: You cannot verify a repair that you were assigned to perform. An independent Lab Instructor or Administrator must inspect and verify.');
       return;
     }
@@ -2077,7 +2077,7 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
               )}
 
               {/* Anti-Self-Verification notice */}
-              {user?.id === showVerifyModal.repair_job.technician_id && user?.role !== 'ADMIN' ? (
+              {user?.id === showVerifyModal.repair_job.technician_id && user?.role !== 'ADMIN' && user?.role !== 'SERVER' ? (
                 <div className="p-3 bg-rose-50 border border-rose-300 text-rose-800 rounded-xl">
                   <strong>Conflict of Interest Guard:</strong> You performed this repair and cannot verify your own work. Please request another Lab Instructor or Administrator to conduct the verification inspection.
                 </div>
@@ -2163,7 +2163,7 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
                 </button>
                 <button
                   onClick={handleInstructorVerify}
-                  disabled={user?.id === showVerifyModal.repair_job.technician_id && user?.role !== 'ADMIN'}
+                  disabled={user?.id === showVerifyModal.repair_job.technician_id && user?.role !== 'ADMIN' && user?.role !== 'SERVER'}
                   className={`px-4 py-2 text-white rounded-xl font-semibold transition ${
                     verifyApproved
                       ? 'bg-emerald-700 hover:bg-emerald-800'

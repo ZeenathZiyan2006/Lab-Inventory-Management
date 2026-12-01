@@ -37,7 +37,7 @@ def check_prompt_injection(query: str) -> bool:
 
 def get_user_authorized_labs(user: User, db: Session) -> List[Laboratory]:
     """Retrieves laboratories the user is authorized to access."""
-    if user.role in [UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL, UserRole.TECHNICIAN]:
+    if user.role in [UserRole.ADMIN, UserRole.SERVER, UserRole.HOD, UserRole.PRINCIPAL, UserRole.TECHNICIAN]:
         return db.query(Laboratory).all()
     # For Lab Instructor, return assigned labs
     return list(user.assigned_labs)
@@ -1242,7 +1242,7 @@ def _process_assistant_query_internal(query: str, user: User, db: Session) -> Di
                 PurchaseRequest.hod_approval_status == "APPROVED",
                 PurchaseRequest.principal_approval_status == "PENDING"
             ).all()
-        elif user.role == UserRole.ADMIN:
+        elif user.role in [UserRole.ADMIN, UserRole.SERVER]:
             purchases = db.query(PurchaseRequest).filter(
                 PurchaseRequest.status.in_([PurchaseStatus.SUBMITTED, PurchaseStatus.UNDER_REVIEW, PurchaseStatus.PENDING_APPROVAL])
             ).all()
