@@ -180,6 +180,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenQRScanner, onToggleMobileS
       case 'LAB_INSTRUCTOR': return 'Lab Instructor';
       case 'TECHNICIAN': return 'Technician';
       case 'HOD': return 'HOD - AI & DS';
+      case 'EXTERNAL_HOD': return 'External HOD';
       case 'PRINCIPAL': return 'Principal';
       default: return role;
     }

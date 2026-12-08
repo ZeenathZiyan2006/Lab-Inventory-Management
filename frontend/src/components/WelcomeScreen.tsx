@@ -38,6 +38,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ user, onFinish }) 
         return 'Lab Instructor Access Verified';
       case 'HOD':
         return 'HOD Access Verified';
+      case 'EXTERNAL_HOD':
+        return 'External HOD Exchange Portal Verified';
       case 'PRINCIPAL':
         return 'Principal Access Verified';
       case 'TECHNICIAN':

@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { getAuthToken, setAuthToken, clearAuthToken, apiRequest } from '../services/api';
 
-export type UserRole = 'ADMIN' | 'LAB_INSTRUCTOR' | 'TECHNICIAN' | 'HOD' | 'PRINCIPAL' | 'SERVER';
+export type UserRole = 'ADMIN' | 'LAB_INSTRUCTOR' | 'TECHNICIAN' | 'HOD' | 'PRINCIPAL' | 'SERVER' | 'EXTERNAL_HOD';
 
 export interface User {
   id: number;

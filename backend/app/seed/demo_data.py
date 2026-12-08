@@ -166,13 +166,30 @@ def seed_database(reset: bool = False):
             department_id=dept_aids.id,
             phone_number="+91 98450 66778"
         )
+        u_hod_lab2 = User(
+            email="hod.lab2@sode-edu.in",
+            full_name="HOD (Lab B / CSE)",
+            hashed_password=demo_pwd_hash,
+            role=UserRole.HOD,
+            department_id=dept_cse.id,
+            phone_number="+91 98450 77889"
+        )
+        u_external_hod = User(
+            email="external.hod@sode-edu.in",
+            full_name="External HOD",
+            hashed_password=demo_pwd_hash,
+            role=UserRole.EXTERNAL_HOD,
+            department_id=None,
+            phone_number="+91 98450 88990"
+        )
 
-        db.add_all([u_admin, u_instructor, u_technician, u_hod, u_principal, u_server])
+        db.add_all([u_admin, u_instructor, u_technician, u_hod, u_principal, u_server, u_hod_lab2, u_external_hod])
         db.flush()
 
-        # Assign all labs to Lab Instructor Chitrakala & Server
+        # Assign all labs to Lab Instructor Chitrakala & Server; Lab 2 to Lab B HOD
         u_instructor.assigned_labs = [lab1, lab2, lab3, lab4, fac1, cls1]
         u_server.assigned_labs = [lab1, lab2, lab3, lab4, fac1, cls1]
+        u_hod_lab2.assigned_labs = [lab2]
         db.flush()
 
         # =========================================================================
@@ -947,5 +964,53 @@ def seed_database(reset: bool = False):
         import traceback
         traceback.print_exc()
         raise e
+    finally:
+        db.close()
+
+
+def ensure_exchange_accounts():
+    """Safely adds Lab B HOD & External HOD accounts to existing DBs without modifying existing records."""
+    db: Session = SessionLocal()
+    try:
+        demo_pwd_hash = get_password_hash("Demo@123")
+        lab2 = db.query(Laboratory).filter(Laboratory.id == 2).first()
+        changed = False
+
+        if not db.query(User).filter(User.email == "hod.lab2@sode-edu.in").first():
+            u_hod2 = User(
+                email="hod.lab2@sode-edu.in",
+                full_name="HOD (Lab B / CSE)",
+                hashed_password=demo_pwd_hash,
+                role=UserRole.HOD,
+                department_id=2 if db.query(Department).filter(Department.id == 2).first() else 1,
+                phone_number="+91 98450 77889",
+                is_active=True,
+                created_at=datetime.utcnow(),
+            )
+            if lab2:
+                u_hod2.assigned_labs = [lab2]
+            db.add(u_hod2)
+            changed = True
+
+        if not db.query(User).filter(User.email == "external.hod@sode-edu.in").first():
+            u_ext = User(
+                email="external.hod@sode-edu.in",
+                full_name="External HOD",
+                hashed_password=demo_pwd_hash,
+                role=UserRole.EXTERNAL_HOD,
+                department_id=None,
+                phone_number="+91 98450 88990",
+                is_active=True,
+                created_at=datetime.utcnow(),
+            )
+            db.add(u_ext)
+            changed = True
+
+        if changed:
+            db.commit()
+            logger.info("Added missing Lab Exchange HOD accounts safely.")
+    except Exception as e:
+        db.rollback()
+        logger.warning(f"Note checking exchange accounts: {e}")
     finally:
         db.close()

@@ -169,6 +169,8 @@ def get_my_assigned_repairs(
     current_user: User = Depends(require_roles([UserRole.TECHNICIAN, UserRole.ADMIN]))
 ):
     """Returns only repairs assigned to the authenticated technician."""
+    if current_user.role == UserRole.EXTERNAL_HOD:
+        raise HTTPException(status_code=403, detail="External HOD access is restricted to External Lab Exchange")
     query = db.query(FaultReport).join(RepairJob).filter(RepairJob.technician_id == current_user.id)
     records = query.order_by(desc(FaultReport.created_at)).all()
     return [_format_fault_response(f) for f in records]
@@ -185,6 +187,8 @@ def get_fault_reports(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    if current_user.role == UserRole.EXTERNAL_HOD:
+        raise HTTPException(status_code=403, detail="External HOD access is restricted to External Lab Exchange")
     query = db.query(FaultReport)
 
     # Role-based restriction
@@ -873,6 +877,8 @@ def export_faults_csv(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    if current_user.role == UserRole.EXTERNAL_HOD:
+        raise HTTPException(status_code=403, detail="External HOD access is restricted to External Lab Exchange")
     query = db.query(FaultReport)
 
     if current_user.role == UserRole.LAB_INSTRUCTOR:

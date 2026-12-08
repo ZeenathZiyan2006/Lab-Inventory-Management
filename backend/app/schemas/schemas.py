@@ -1,7 +1,10 @@
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from typing import Optional, List, Any
 from datetime import datetime
-from app.models.models import UserRole, AssetStatus, FaultPriority, FaultStatus, TransferStatus, PurchaseStatus, PurchaseRequestType
+from app.models.models import (
+    UserRole, AssetStatus, FaultPriority, FaultStatus, TransferStatus,
+    PurchaseStatus, PurchaseRequestType, ExchangeType, ExchangeStatus
+)
 
 # --- Authentication & Users ---
 class Token(BaseModel):
@@ -860,3 +863,166 @@ class TelemetryLabOverview(BaseModel):
     items: List[TelemetryItemResponse] = []
 
     limitations_notice: str
+
+
+# --- Lab Equipment Exchange (Internal & External HOD-to-HOD) ---
+class InternalExchangeCreate(BaseModel):
+    sending_lab_id: int
+    receiving_lab_id: int
+    receiving_hod_id: int
+    equipment_name: str
+    quantity: int = Field(default=1, ge=1)
+    reason: str
+    additional_message: Optional[str] = None
+    required_date: str
+    requires_principal_approval: bool = False
+
+
+class ExternalExchangeCreate(BaseModel):
+    external_institution_name: str
+    external_department_or_lab: str
+    external_hod_name: Optional[str] = None
+    external_contact_info: str
+    our_hod_id: Optional[int] = None
+    equipment_name: str
+    quantity: int = Field(default=1, ge=1)
+    purpose: str
+    reason: str
+    required_date: str
+    additional_message: Optional[str] = None
+
+
+class InternalExchangeRespond(BaseModel):
+    action: str  # accept, reject, clarify
+    message: Optional[str] = None
+
+
+class ExchangeForwardToPrincipal(BaseModel):
+    hod_recommendation: str
+
+
+class ExchangeHodExternalAction(BaseModel):
+    action: str  # start_review, reject, request_info, communicate_decision
+    message: str
+
+
+class ExchangePrincipalDecision(BaseModel):
+    decision: str  # approve, reject, request_info
+    decision_message: str
+
+
+class ExchangeForwardToInstructor(BaseModel):
+    instructor_id: int
+    hod_instructions: str
+
+
+class ExchangeInstructorAction(BaseModel):
+    action: str  # confirm_available, accept, report_unavailable, clarify, in_progress, complete
+    notes: Optional[str] = None
+
+
+class ExchangeMessageCreate(BaseModel):
+    message: str
+    recipient_role: Optional[str] = None
+
+
+class ExchangeCancelRequest(BaseModel):
+    reason: str
+
+
+class ExchangeMessageResponse(BaseModel):
+    id: int
+    exchange_id: int
+    sender_id: int
+    sender_name: str
+    sender_role: str
+    recipient_role: Optional[str] = None
+    action_tag: Optional[str] = None
+    message: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class ExchangeStatusHistoryResponse(BaseModel):
+    id: int
+    exchange_id: int
+    user_id: Optional[int] = None
+    user_name: Optional[str] = None
+    user_role: Optional[str] = None
+    previous_status: Optional[str] = None
+    new_status: str
+    action: str
+    remarks: Optional[str] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class LabExchangeResponse(BaseModel):
+    id: int
+    request_number: str
+    exchange_type: ExchangeType
+    sender_hod_id: int
+    sender_hod_name: str
+
+    sending_lab_id: Optional[int] = None
+    sending_lab_name: Optional[str] = None
+    receiving_lab_id: Optional[int] = None
+    receiving_lab_name: Optional[str] = None
+    receiving_hod_id: Optional[int] = None
+    receiving_hod_name: Optional[str] = None
+    receiving_hod_decision: Optional[str] = None
+    receiving_hod_remarks: Optional[str] = None
+    requires_principal_approval: bool = False
+
+    external_institution_name: Optional[str] = None
+    external_department_or_lab: Optional[str] = None
+    external_hod_name: Optional[str] = None
+    external_contact_info: Optional[str] = None
+    our_hod_id: Optional[int] = None
+    our_hod_name: Optional[str] = None
+    purpose: Optional[str] = None
+
+    equipment_name: str
+    quantity: int
+    reason: str
+    additional_message: Optional[str] = None
+    required_date: str
+    status: ExchangeStatus
+
+    forwarded_to_principal_by_id: Optional[int] = None
+    forwarded_to_principal_by_name: Optional[str] = None
+    forwarded_to_principal_at: Optional[datetime] = None
+    hod_recommendation: Optional[str] = None
+
+    principal_id: Optional[int] = None
+    principal_name: Optional[str] = None
+    principal_decision: Optional[str] = None
+    principal_decision_message: Optional[str] = None
+    principal_decided_at: Optional[datetime] = None
+    decision_communicated_at: Optional[datetime] = None
+
+    assigned_instructor_id: Optional[int] = None
+    assigned_instructor_name: Optional[str] = None
+    forwarded_to_instructor_by_id: Optional[int] = None
+    forwarded_to_instructor_at: Optional[datetime] = None
+    hod_instructions: Optional[str] = None
+
+    instructor_availability: Optional[str] = None
+    instructor_notes: Optional[str] = None
+    instructor_confirmed_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+
+    rejection_reason: Optional[str] = None
+    cancellation_reason: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+
+    messages: List[ExchangeMessageResponse] = []
+    status_history: List[ExchangeStatusHistoryResponse] = []
+
+    class Config:
+        from_attributes = True

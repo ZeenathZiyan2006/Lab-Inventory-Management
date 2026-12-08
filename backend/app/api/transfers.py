@@ -126,6 +126,8 @@ def get_transfers(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    if current_user.role == UserRole.EXTERNAL_HOD:
+        raise HTTPException(status_code=403, detail="External HOD access is restricted to External Lab Exchange")
     query = db.query(TransferRequest)
     
     if current_user.role == UserRole.LAB_INSTRUCTOR:
@@ -162,6 +164,8 @@ def get_pending_transfers(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles([UserRole.HOD, UserRole.PRINCIPAL, UserRole.ADMIN]))
 ):
+    if current_user.role == UserRole.EXTERNAL_HOD:
+        raise HTTPException(status_code=403, detail="External HOD access is restricted to External Lab Exchange")
     query = db.query(TransferRequest).filter(
         TransferRequest.status.in_([TransferStatus.PENDING_APPROVAL, TransferStatus.AWAITING_APPROVAL])
     )
@@ -208,6 +212,8 @@ def export_transfers_csv(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    if current_user.role == UserRole.EXTERNAL_HOD:
+        raise HTTPException(status_code=403, detail="External HOD access is restricted to External Lab Exchange")
     query = db.query(TransferRequest)
     if current_user.role == UserRole.LAB_INSTRUCTOR:
         assigned_ids = [l.id for l in current_user.assigned_labs]

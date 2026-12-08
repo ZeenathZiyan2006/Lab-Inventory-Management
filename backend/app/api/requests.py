@@ -153,6 +153,8 @@ def get_purchase_requests(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    if current_user.role == UserRole.EXTERNAL_HOD:
+        raise HTTPException(status_code=403, detail="External HOD access is restricted to External Lab Exchange")
     query = db.query(PurchaseRequest)
     if current_user.role == UserRole.LAB_INSTRUCTOR:
         assigned_ids = [l.id for l in current_user.assigned_labs]
@@ -185,6 +187,8 @@ def get_pending_purchases(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles([UserRole.HOD, UserRole.PRINCIPAL, UserRole.ADMIN]))
 ):
+    if current_user.role == UserRole.EXTERNAL_HOD:
+        raise HTTPException(status_code=403, detail="External HOD access is restricted to External Lab Exchange")
     query = db.query(PurchaseRequest).filter(
         PurchaseRequest.status.in_([PurchaseStatus.PENDING_APPROVAL, PurchaseStatus.UNDER_REVIEW])
     )
@@ -200,6 +204,8 @@ def export_purchases_csv(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    if current_user.role == UserRole.EXTERNAL_HOD:
+        raise HTTPException(status_code=403, detail="External HOD access is restricted to External Lab Exchange")
     query = db.query(PurchaseRequest)
     if current_user.role == UserRole.LAB_INSTRUCTOR:
         assigned_ids = [l.id for l in current_user.assigned_labs]

@@ -95,6 +95,8 @@ def get_inventory_summary(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    if current_user.role == UserRole.EXTERNAL_HOD:
+        raise HTTPException(status_code=403, detail="External HOD access is restricted to External Lab Exchange")
     query = db.query(Asset)
     bulk_query = db.query(BulkInventory)
 
@@ -145,6 +147,8 @@ def get_assets(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    if current_user.role == UserRole.EXTERNAL_HOD:
+        raise HTTPException(status_code=403, detail="External HOD access is restricted to External Lab Exchange")
     query = db.query(Asset)
     
     if not include_retired and status != AssetStatus.RETIRED:

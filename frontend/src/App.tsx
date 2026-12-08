@@ -13,6 +13,7 @@ import { LabsPage } from './pages/LabsPage';
 import { InventoryPage } from './pages/InventoryPage';
 import { FaultsPage } from './pages/FaultsPage';
 import { TransfersPage } from './pages/TransfersPage';
+import { ExchangePage } from './pages/ExchangePage';
 import { RequestsPage } from './pages/RequestsPage';
 import { TimetablePage } from './pages/TimetablePage';
 import { AIAssistantPage } from './pages/AIAssistantPage';
@@ -25,6 +26,7 @@ import { WelcomeScreen } from './components/WelcomeScreen';
 export const App: React.FC = () => {
   const { user, isLoading, isLoggedOut, resetLogout, justLoggedIn, dismissWelcome } = useAuth();
   const [currentPage, setCurrentPage] = useState<PageId>('dashboard');
+  const [exchangeTab, setExchangeTab] = useState<'INTERNAL' | 'EXTERNAL'>('INTERNAL');
   const [isQRScannerOpen, setIsQRScannerOpen] = useState(false);
   const [initialScanToken, setInitialScanToken] = useState<string>('');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
@@ -39,6 +41,11 @@ export const App: React.FC = () => {
       setIsQRScannerOpen(true);
     }
   }, [user]);
+
+  // Always reset to role's Dashboard whenever authenticated user changes or logs out
+  useEffect(() => {
+    setCurrentPage('dashboard');
+  }, [user?.id]);
 
   if (isLoading) {
     return (
@@ -84,8 +91,14 @@ export const App: React.FC = () => {
           <DashboardPage
             onNavigate={(page) => setCurrentPage(page)}
             onOpenQRScanner={() => setIsQRScannerOpen(true)}
+            onOpenExchangeTab={(tab) => {
+              setExchangeTab(tab);
+              setCurrentPage('exchange');
+            }}
           />
         );
+      case 'exchange':
+        return <ExchangePage initialTab={exchangeTab} />;
       case 'labs':
         return <LabsPage />;
       case 'inventory':

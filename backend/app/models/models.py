@@ -13,6 +13,7 @@ class UserRole(str, enum.Enum):
     HOD = "HOD"
     PRINCIPAL = "PRINCIPAL"
     SERVER = "SERVER"
+    EXTERNAL_HOD = "EXTERNAL_HOD"
 
 class AssetStatus(str, enum.Enum):
     WORKING = "Working"
@@ -637,3 +638,139 @@ class AuditLog(Base):
     details = Column(Text, nullable=True)
     ip_address = Column(String(50), nullable=True)
     timestamp = Column(DateTime, default=datetime.utcnow)
+
+
+class ExchangeType(str, enum.Enum):
+    INTERNAL = "INTERNAL"
+    EXTERNAL = "EXTERNAL"
+
+
+class ExchangeStatus(str, enum.Enum):
+    NEW_REQUEST = "New Request"
+    UNDER_HOD_REVIEW = "Under HOD Review"
+    FORWARDED_TO_PRINCIPAL = "Forwarded to Principal"
+    PENDING_PRINCIPAL_APPROVAL = "Pending Principal Approval"
+    ADDITIONAL_INFO_REQUIRED = "Additional Information Required"
+    APPROVED_BY_PRINCIPAL = "Approved by Principal"
+    REJECTED_BY_PRINCIPAL = "Rejected by Principal"
+    REJECTED_BY_HOD = "Rejected by HOD"
+    FORWARDED_TO_LAB_INSTRUCTOR = "Forwarded to Lab Instructor"
+    INSTRUCTOR_CONFIRMATION_PENDING = "Instructor Confirmation Pending"
+    EXCHANGE_CONFIRMED = "Exchange Confirmed"
+    EXCHANGE_IN_PROGRESS = "Exchange In Progress"
+    COMPLETED = "Completed"
+    CANCELLED = "Cancelled"
+
+
+class LabExchangeRequest(Base):
+    __tablename__ = "lab_exchange_requests"
+
+    id = Column(Integer, primary_key=True, index=True)
+    request_number = Column(String(50), unique=True, index=True, nullable=False)
+    exchange_type = Column(Enum(ExchangeType), nullable=False)
+
+    # Sender / External vs Internal Origin
+    sender_hod_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    sender_hod_name = Column(String(150), nullable=False)
+
+    # Internal Exchange Fields
+    sending_lab_id = Column(Integer, ForeignKey("laboratories.id"), nullable=True)
+    receiving_lab_id = Column(Integer, ForeignKey("laboratories.id"), nullable=True)
+    receiving_hod_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    receiving_hod_decision = Column(String(50), default="Pending")  # Pending, Accepted, Rejected, Clarification Requested
+    receiving_hod_remarks = Column(Text, nullable=True)
+    requires_principal_approval = Column(Boolean, default=False)
+
+    # External Exchange Fields
+    external_institution_name = Column(String(200), nullable=True)
+    external_department_or_lab = Column(String(200), nullable=True)
+    external_hod_name = Column(String(150), nullable=True)
+    external_contact_info = Column(String(200), nullable=True)
+    our_hod_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    purpose = Column(Text, nullable=True)
+
+    # Equipment & Request Details
+    equipment_name = Column(String(200), nullable=False)
+    quantity = Column(Integer, default=1, nullable=False)
+    reason = Column(Text, nullable=False)
+    additional_message = Column(Text, nullable=True)
+    required_date = Column(String(50), nullable=False)
+
+    # Status Tracking
+    status = Column(Enum(ExchangeStatus), default=ExchangeStatus.NEW_REQUEST, nullable=False)
+
+    # Principal Forwarding & Decision
+    forwarded_to_principal_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    forwarded_to_principal_at = Column(DateTime, nullable=True)
+    hod_recommendation = Column(Text, nullable=True)
+
+    principal_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    principal_decision = Column(String(50), default="Pending")  # Pending, Approved, Rejected, Additional Info Required
+    principal_decision_message = Column(Text, nullable=True)
+    principal_decided_at = Column(DateTime, nullable=True)
+    decision_communicated_at = Column(DateTime, nullable=True)
+
+    # Lab Instructor Forwarding & Execution
+    assigned_instructor_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    forwarded_to_instructor_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    forwarded_to_instructor_at = Column(DateTime, nullable=True)
+    hod_instructions = Column(Text, nullable=True)
+
+    instructor_availability = Column(String(50), default="Pending")  # Pending, Available, Unavailable
+    instructor_notes = Column(Text, nullable=True)
+    instructor_confirmed_at = Column(DateTime, nullable=True)
+    completed_at = Column(DateTime, nullable=True)
+
+    rejection_reason = Column(Text, nullable=True)
+    cancellation_reason = Column(Text, nullable=True)
+
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    sender_hod = relationship("User", foreign_keys=[sender_hod_id])
+    receiving_hod = relationship("User", foreign_keys=[receiving_hod_id])
+    our_hod = relationship("User", foreign_keys=[our_hod_id])
+    forwarded_to_principal_by = relationship("User", foreign_keys=[forwarded_to_principal_by_id])
+    principal = relationship("User", foreign_keys=[principal_id])
+    assigned_instructor = relationship("User", foreign_keys=[assigned_instructor_id])
+    forwarded_to_instructor_by = relationship("User", foreign_keys=[forwarded_to_instructor_by_id])
+    sending_lab = relationship("Laboratory", foreign_keys=[sending_lab_id])
+    receiving_lab = relationship("Laboratory", foreign_keys=[receiving_lab_id])
+
+    messages = relationship("ExchangeMessage", back_populates="exchange", cascade="all, delete-orphan")
+    status_history = relationship("ExchangeStatusHistory", back_populates="exchange", cascade="all, delete-orphan")
+
+
+class ExchangeMessage(Base):
+    __tablename__ = "lab_exchange_messages"
+
+    id = Column(Integer, primary_key=True, index=True)
+    exchange_id = Column(Integer, ForeignKey("lab_exchange_requests.id", ondelete="CASCADE"), nullable=False)
+    sender_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    sender_name = Column(String(150), nullable=False)
+    sender_role = Column(String(50), nullable=False)
+    recipient_role = Column(String(50), nullable=True)
+    action_tag = Column(String(80), nullable=True)
+    message = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    exchange = relationship("LabExchangeRequest", back_populates="messages")
+    sender = relationship("User")
+
+
+class ExchangeStatusHistory(Base):
+    __tablename__ = "lab_exchange_status_history"
+
+    id = Column(Integer, primary_key=True, index=True)
+    exchange_id = Column(Integer, ForeignKey("lab_exchange_requests.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    user_name = Column(String(150), nullable=True)
+    user_role = Column(String(50), nullable=True)
+    previous_status = Column(String(80), nullable=True)
+    new_status = Column(String(80), nullable=False)
+    action = Column(String(120), nullable=False)
+    remarks = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    exchange = relationship("LabExchangeRequest", back_populates="status_history")
+    user = relationship("User")

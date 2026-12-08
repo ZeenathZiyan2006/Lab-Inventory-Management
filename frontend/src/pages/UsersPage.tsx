@@ -123,6 +123,8 @@ export const UsersPage: React.FC = () => {
         return <span className="bg-amber-100 text-amber-800 text-[10px] px-2.5 py-0.5 rounded-full font-bold">Technician</span>;
       case 'HOD':
         return <span className="bg-emerald-100 text-emerald-800 text-[10px] px-2.5 py-0.5 rounded-full font-bold">HOD (AI & DS)</span>;
+      case 'EXTERNAL_HOD':
+        return <span className="bg-cyan-100 text-cyan-800 text-[10px] px-2.5 py-0.5 rounded-full font-bold">External HOD</span>;
       case 'PRINCIPAL':
         return <span className="bg-rose-100 text-rose-800 text-[10px] px-2.5 py-0.5 rounded-full font-bold">Principal</span>;
       default:
@@ -279,6 +281,7 @@ export const UsersPage: React.FC = () => {
                     <option value="LAB_INSTRUCTOR">Lab Instructor</option>
                     <option value="TECHNICIAN">Technician</option>
                     <option value="HOD">HOD</option>
+                    <option value="EXTERNAL_HOD">External HOD</option>
                     <option value="PRINCIPAL">Principal</option>
                     <option value="ADMIN">Administrator</option>
                     <option value="SERVER">Server (Lab Controller)</option>
@@ -362,6 +365,7 @@ export const UsersPage: React.FC = () => {
                     <option value="LAB_INSTRUCTOR">Lab Instructor</option>
                     <option value="TECHNICIAN">Technician</option>
                     <option value="HOD">HOD</option>
+                    <option value="EXTERNAL_HOD">External HOD</option>
                     <option value="PRINCIPAL">Principal</option>
                     <option value="ADMIN">Administrator</option>
                     <option value="SERVER">Server (Lab Controller)</option>

@@ -12,6 +12,7 @@ import {
   Users,
   ShieldCheck,
   FlaskConical,
+  Repeat,
   X
 } from 'lucide-react';
 import { triggerSelectionGreeting } from './effects/SelectionGreetingRobot';
@@ -21,6 +22,7 @@ export type PageId =
   | 'labs'
   | 'inventory'
   | 'faults'
+  | 'exchange'
   | 'transfers'
   | 'requests'
   | 'timetable'
@@ -52,7 +54,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: 'dashboard' as PageId,
       label: 'Dashboard',
       icon: LayoutDashboard,
-      roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'TECHNICIAN', 'HOD', 'PRINCIPAL']
+      roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'TECHNICIAN', 'HOD', 'PRINCIPAL', 'EXTERNAL_HOD']
     },
     {
       id: 'labs' as PageId,
@@ -71,6 +73,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: 'Faults & Repairs',
       icon: Wrench,
       roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'TECHNICIAN']
+    },
+    {
+      id: 'exchange' as PageId,
+      label: 'Lab Equipment Exchange',
+      icon: Repeat,
+      roles: ['ADMIN', 'SERVER', 'HOD', 'PRINCIPAL', 'LAB_INSTRUCTOR', 'EXTERNAL_HOD']
     },
     {
       id: 'transfers' as PageId,

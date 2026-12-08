@@ -15,7 +15,10 @@ import {
   Bot,
   Zap,
   FlaskConical,
-  Cpu
+  Cpu,
+  Building2,
+  Globe,
+  Repeat
 } from 'lucide-react';
 import { PageId } from '../components/Sidebar';
 import { triggerSelectionGreeting } from '../components/effects/SelectionGreetingRobot';
@@ -40,14 +43,36 @@ interface DashboardStats {
   tech_in_progress: number;
   category_data: { category: string; count: number }[];
   lab_breakdown: { lab_id: number; name: string; code: string; total_assets: number; open_faults: number }[];
+  exchange_stats?: {
+    internal_total: number;
+    external_total: number;
+    internal_active: number;
+    external_received: number;
+    forwarded_to_principal: number;
+    principal_decisions: number;
+    principal_awaiting: number;
+    principal_approved: number;
+    principal_rejected: number;
+    additional_info_required: number;
+    approved_awaiting_instructor: number;
+    instructor_internal_instructions: number;
+    instructor_external_approved: number;
+    instructor_pending_confirmations: number;
+    in_progress: number;
+    completed: number;
+    messages_and_notifications: number;
+    messages_from_our_hod: number;
+    unread_notifications: number;
+  };
 }
 
 interface DashboardPageProps {
   onNavigate: (page: PageId) => void;
   onOpenQRScanner: () => void;
+  onOpenExchangeTab?: (tab: 'INTERNAL' | 'EXTERNAL') => void;
 }
 
-export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate, onOpenQRScanner }) => {
+export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate, onOpenQRScanner, onOpenExchangeTab }) => {
   const { user } = useAuth();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -74,6 +99,84 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate, onOpen
         <div className="flex flex-col items-center space-y-3">
           <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-cyan-400"></div>
           <span className="text-xs text-cyan-300 font-semibold tracking-wider uppercase">Loading Neon Command Hub...</span>
+        </div>
+      </div>
+    );
+  }
+
+  const ex = stats.exchange_stats || {
+    internal_total: 0,
+    external_total: 0,
+    internal_active: 0,
+    external_received: 0,
+    forwarded_to_principal: 0,
+    principal_decisions: 0,
+    principal_awaiting: 0,
+    principal_approved: 0,
+    principal_rejected: 0,
+    additional_info_required: 0,
+    approved_awaiting_instructor: 0,
+    instructor_internal_instructions: 0,
+    instructor_external_approved: 0,
+    instructor_pending_confirmations: 0,
+    in_progress: 0,
+    completed: 0,
+    messages_and_notifications: 0,
+    messages_from_our_hod: 0,
+    unread_notifications: 0,
+  };
+
+  const openExchange = (tab: 'INTERNAL' | 'EXTERNAL') => {
+    if (onOpenExchangeTab) {
+      onOpenExchangeTab(tab);
+    } else {
+      onNavigate('exchange');
+    }
+  };
+
+  if (user?.role === 'EXTERNAL_HOD') {
+    return (
+      <div className="w-full space-y-5 pb-6">
+        <div className="relative rounded-3xl overflow-hidden border border-cyan-500/35 bg-[#050C1F] shadow-[0_12px_40px_rgba(0,0,0,0.7)] p-6 sm:p-8">
+          <div className="text-[11px] font-bold text-cyan-400 tracking-widest uppercase">
+            EXTERNAL HOD EQUIPMENT EXCHANGE PORTAL
+          </div>
+          <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white mt-1">
+            Welcome, {user.full_name}
+          </h2>
+          <p className="text-xs text-slate-300 mt-1 max-w-2xl">
+            Submit external laboratory equipment exchange requests directly to our HOD, track Principal approval status, view HOD replies, and monitor exchange progress.
+          </p>
+          <button
+            onClick={() => openExchange('EXTERNAL')}
+            className="mt-4 inline-flex items-center space-x-2 px-4 py-2 rounded-2xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400 text-cyan-200 text-xs font-bold transition"
+          >
+            <Globe className="h-4 w-4" />
+            <span>Send Equipment Request</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div onClick={() => openExchange('EXTERNAL')} className="p-4 rounded-3xl bg-[#050C1F]/90 border border-cyan-400/60 cursor-pointer">
+            <div className="text-[11px] font-bold text-cyan-300 uppercase">Requests Submitted</div>
+            <div className="text-3xl font-black text-white mt-2">{ex.external_total}</div>
+            <div className="text-[11px] text-slate-400 mt-1">Routed through Our HOD</div>
+          </div>
+          <div onClick={() => openExchange('EXTERNAL')} className="p-4 rounded-3xl bg-[#050C1F]/90 border border-emerald-400/60 cursor-pointer">
+            <div className="text-[11px] font-bold text-emerald-300 uppercase">Approval Status</div>
+            <div className="text-xl font-black text-white mt-2">{ex.principal_approved} Approved / {ex.principal_rejected} Rejected</div>
+            <div className="text-[11px] text-slate-400 mt-1">{ex.principal_awaiting} Awaiting Principal</div>
+          </div>
+          <div onClick={() => openExchange('EXTERNAL')} className="p-4 rounded-3xl bg-[#050C1F]/90 border border-purple-400/60 cursor-pointer">
+            <div className="text-[11px] font-bold text-purple-300 uppercase">Messages from Our HOD</div>
+            <div className="text-3xl font-black text-white mt-2">{ex.messages_from_our_hod}</div>
+            <div className="text-[11px] text-slate-400 mt-1">{ex.unread_notifications} Unread Notifications</div>
+          </div>
+          <div onClick={() => openExchange('EXTERNAL')} className="p-4 rounded-3xl bg-[#050C1F]/90 border border-blue-400/60 cursor-pointer">
+            <div className="text-[11px] font-bold text-blue-300 uppercase">Exchange Progress</div>
+            <div className="text-xl font-black text-white mt-2">{ex.in_progress} Active / {ex.completed} Done</div>
+            <div className="text-[11px] text-slate-400 mt-1">Click to track timeline</div>
+          </div>
         </div>
       </div>
     );
@@ -567,6 +670,142 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate, onOpen
               </div>
             </button>
 
+          </div>
+        </div>
+
+        {/* ========================================================================= */}
+        {/* LAB EQUIPMENT EXCHANGE SECTIONS: 1. INTERNAL & 2. EXTERNAL               */}
+        {/* ========================================================================= */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* Section 1: Internal Lab Exchange */}
+          <div
+            onClick={() => openExchange('INTERNAL')}
+            className="rounded-3xl p-5 bg-[#050C1F]/90 border border-blue-400/50 hover:border-blue-300 shadow-[0_8px_28px_rgba(0,0,0,0.55)] transition cursor-pointer space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-2 text-white font-bold text-sm">
+                <Building2 className="h-4 w-4 text-blue-400" />
+                <span>1. Internal Lab Exchange</span>
+              </div>
+              <span className="text-[10px] font-bold text-blue-300 bg-blue-950/70 px-2.5 py-0.5 rounded-full border border-blue-400/40">
+                HOD-to-HOD (Intra-Campus)
+              </span>
+            </div>
+
+            {user?.role === 'LAB_INSTRUCTOR' ? (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                <div className="p-2.5 rounded-xl bg-[#071530] border border-blue-500/20">
+                  <div className="text-[10px] text-slate-400">Internal Instructions</div>
+                  <div className="text-lg font-black text-blue-300">{ex.instructor_internal_instructions}</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[#071530] border border-blue-500/20">
+                  <div className="text-[10px] text-slate-400">Pending Confirm</div>
+                  <div className="text-lg font-black text-amber-300">{ex.instructor_pending_confirmations}</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[#071530] border border-blue-500/20">
+                  <div className="text-[10px] text-slate-400">In Progress</div>
+                  <div className="text-lg font-black text-cyan-300">{ex.in_progress}</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[#071530] border border-blue-500/20">
+                  <div className="text-[10px] text-slate-400">Completed</div>
+                  <div className="text-lg font-black text-emerald-300">{ex.completed}</div>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                <div className="p-2.5 rounded-xl bg-[#071530] border border-blue-500/20">
+                  <div className="text-[10px] text-slate-400">Internal Requests</div>
+                  <div className="text-lg font-black text-blue-300">{ex.internal_total}</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[#071530] border border-blue-500/20">
+                  <div className="text-[10px] text-slate-400">Active / In Progress</div>
+                  <div className="text-lg font-black text-cyan-300">{ex.internal_active}</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[#071530] border border-blue-500/20">
+                  <div className="text-[10px] text-slate-400">Completed Exchanges</div>
+                  <div className="text-lg font-black text-emerald-300">{ex.completed}</div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Section 2: External Lab Exchange */}
+          <div
+            onClick={() => openExchange('EXTERNAL')}
+            className="rounded-3xl p-5 bg-[#050C1F]/90 border border-teal-400/50 hover:border-teal-300 shadow-[0_8px_28px_rgba(0,0,0,0.55)] transition cursor-pointer space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-2 text-white font-bold text-sm">
+                <Globe className="h-4 w-4 text-teal-400" />
+                <span>2. External Lab Exchange</span>
+              </div>
+              <span className="text-[10px] font-bold text-teal-300 bg-teal-950/70 px-2.5 py-0.5 rounded-full border border-teal-400/40">
+                External HOD → Our HOD → Principal → Instructor
+              </span>
+            </div>
+
+            {user?.role === 'PRINCIPAL' ? (
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+                <div className="p-2 rounded-xl bg-[#071530] border border-teal-500/20">
+                  <div className="text-[10px] text-slate-400">Awaiting Approval</div>
+                  <div className="text-lg font-black text-purple-300">{ex.principal_awaiting}</div>
+                </div>
+                <div className="p-2 rounded-xl bg-[#071530] border border-teal-500/20">
+                  <div className="text-[10px] text-slate-400">Approved</div>
+                  <div className="text-lg font-black text-emerald-300">{ex.principal_approved}</div>
+                </div>
+                <div className="p-2 rounded-xl bg-[#071530] border border-teal-500/20">
+                  <div className="text-[10px] text-slate-400">Rejected</div>
+                  <div className="text-lg font-black text-rose-300">{ex.principal_rejected}</div>
+                </div>
+                <div className="p-2 rounded-xl bg-[#071530] border border-teal-500/20">
+                  <div className="text-[10px] text-slate-400">Info Required</div>
+                  <div className="text-lg font-black text-amber-300">{ex.additional_info_required}</div>
+                </div>
+                <div className="p-2 rounded-xl bg-[#071530] border border-teal-500/20">
+                  <div className="text-[10px] text-slate-400">Approval History</div>
+                  <div className="text-lg font-black text-cyan-300">{ex.principal_decisions}</div>
+                </div>
+              </div>
+            ) : user?.role === 'LAB_INSTRUCTOR' ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                <div className="p-2.5 rounded-xl bg-[#071530] border border-teal-500/20">
+                  <div className="text-[10px] text-slate-400">Principal-Approved Ext.</div>
+                  <div className="text-lg font-black text-teal-300">{ex.instructor_external_approved}</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[#071530] border border-teal-500/20">
+                  <div className="text-[10px] text-slate-400">Pending Confirmations</div>
+                  <div className="text-lg font-black text-amber-300">{ex.instructor_pending_confirmations}</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[#071530] border border-teal-500/20">
+                  <div className="text-[10px] text-slate-400">Messages & Alerts</div>
+                  <div className="text-lg font-black text-cyan-300">{ex.messages_and_notifications}</div>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+                <div className="p-2 rounded-xl bg-[#071530] border border-teal-500/20">
+                  <div className="text-[10px] text-slate-400">Ext. Received</div>
+                  <div className="text-lg font-black text-teal-300">{ex.external_received}</div>
+                </div>
+                <div className="p-2 rounded-xl bg-[#071530] border border-teal-500/20">
+                  <div className="text-[10px] text-slate-400">To Principal</div>
+                  <div className="text-lg font-black text-purple-300">{ex.forwarded_to_principal}</div>
+                </div>
+                <div className="p-2 rounded-xl bg-[#071530] border border-teal-500/20">
+                  <div className="text-[10px] text-slate-400">Principal Dec.</div>
+                  <div className="text-lg font-black text-emerald-300">{ex.principal_decisions}</div>
+                </div>
+                <div className="p-2 rounded-xl bg-[#071530] border border-teal-500/20">
+                  <div className="text-[10px] text-slate-400">Await Instructor</div>
+                  <div className="text-lg font-black text-amber-300">{ex.approved_awaiting_instructor}</div>
+                </div>
+                <div className="p-2 rounded-xl bg-[#071530] border border-teal-500/20">
+                  <div className="text-[10px] text-slate-400">Msgs & Notifs</div>
+                  <div className="text-lg font-black text-cyan-300">{ex.messages_and_notifications}</div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
