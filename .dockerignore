@@ -1,0 +1,18 @@
+# Ignore local databases, virtual environments, node_modules, and build caches
+.git
+.venv
+venv
+env
+__pycache__
+*.pyc
+*.pyo
+*.db
+*.db.bak
+*.sqlite3
+frontend/node_modules
+frontend/dist
+backend/uploads/*
+!backend/uploads/.gitkeep
+Inventory-Management-System
+.vscode
+.idea

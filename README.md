@@ -128,6 +128,39 @@ npm run dev
 ```
 - Frontend Application: `http://localhost:5173`
 
+### 🌐 Run Everywhere (One-Command Local, macOS/Linux, Docker & Cloud)
+
+#### Option A: Single-Command Universal Runner (Windows / macOS / Linux)
+Builds the React frontend (if not already built) and serves **both** the UI and FastAPI API from a single port (`http://localhost:8000`):
+```bash
+python start.py
+```
+
+#### Option B: Windows Quick Launchers
+- First-time install: double-click `setup_first_time.bat`
+- Run dev servers (Backend + Vite): double-click `run_all.bat` (or `.\run_all.ps1`)
+
+#### Option C: macOS / Linux Quick Launchers
+```bash
+chmod +x setup_first_time.sh run_all.sh
+./setup_first_time.sh
+./run_all.sh
+```
+
+#### Option D: Docker (Single Container or Full PostgreSQL Stack)
+```bash
+# Single self-contained container (SQLite + React + FastAPI on port 8000):
+docker build -t smvitm-inventory .
+docker run -p 8000:8000 smvitm-inventory
+
+# Or multi-container stack (PostgreSQL + FastAPI + Nginx):
+docker compose up --build
+```
+
+#### Option E: Cloud Deployment (Render / Railway / Fly.io)
+- Includes `render.yaml`, `Procfile`, and root `Dockerfile` using `$PORT` automatically.
+- Set `DATABASE_URL` for PostgreSQL or omit it to use persistent SQLite automatically.
+
 ---
 
 ## 🔑 6. Secure Initial Administrator Provisioning

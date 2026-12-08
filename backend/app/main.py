@@ -1,7 +1,8 @@
 import os
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Depends
+from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from app.core.config import settings
 from app.core.database import engine, Base
@@ -94,3 +95,32 @@ def health_check():
         "department": settings.DEPARTMENT,
         "system": settings.PROJECT_NAME
     }
+
+# Unified Frontend Static & SPA Serving (for single-server / cloud / production runs)
+_backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_frontend_candidates = [
+    os.path.join(_backend_dir, "static"),
+    os.path.abspath(os.path.join(_backend_dir, "..", "frontend", "dist")),
+]
+FRONTEND_DIST_DIR = next(
+    (p for p in _frontend_candidates if os.path.isfile(os.path.join(p, "index.html"))),
+    None,
+)
+
+if FRONTEND_DIST_DIR:
+    _assets_dir = os.path.join(FRONTEND_DIST_DIR, "assets")
+    _images_dir = os.path.join(FRONTEND_DIST_DIR, "images")
+    if os.path.isdir(_assets_dir):
+        app.mount("/assets", StaticFiles(directory=_assets_dir), name="frontend-assets")
+    if os.path.isdir(_images_dir):
+        app.mount("/images", StaticFiles(directory=_images_dir), name="frontend-images")
+
+    @app.get("/", include_in_schema=False)
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_spa(full_path: str = ""):
+        if full_path.startswith("api/") or full_path == "api" or full_path.startswith("uploads/"):
+            raise HTTPException(status_code=404, detail="Not Found")
+        candidate = os.path.abspath(os.path.join(FRONTEND_DIST_DIR, full_path))
+        if full_path and candidate.startswith(os.path.abspath(FRONTEND_DIST_DIR)) and os.path.isfile(candidate):
+            return FileResponse(candidate)
+        return FileResponse(os.path.join(FRONTEND_DIST_DIR, "index.html"))

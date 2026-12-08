@@ -1,30 +1,33 @@
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
-from app.core.config import settings
+from app.core.config import settings, DEFAULT_SQLITE_URL
 import logging
 
 logger = logging.getLogger(__name__)
 
-# Configure engine with fallback and proper thread safety
+# Normalize relative SQLite URL if provided in .env and configure fallback
+database_url = settings.DATABASE_URL
+if database_url.startswith("postgres://"):
+    database_url = database_url.replace("postgres://", "postgresql+psycopg2://", 1)
+
 connect_args = {}
-if settings.DATABASE_URL.startswith("sqlite"):
+if database_url.startswith("sqlite"):
     connect_args = {"check_same_thread": False}
 
 try:
     engine = create_engine(
-        settings.DATABASE_URL,
+        database_url,
         connect_args=connect_args,
         pool_pre_ping=True
     )
     # Test connection
     with engine.connect() as conn:
         pass
-    logger.info(f"Database connected successfully with {settings.DATABASE_URL.split('://')[0]}")
+    logger.info(f"Database connected successfully with {database_url.split('://')[0]}")
 except Exception as e:
-    logger.warning(f"Could not connect to {settings.DATABASE_URL}: {e}. Falling back to SQLite file storage.")
-    fallback_url = "sqlite:///./inventory_smvitm.db"
+    logger.warning(f"Could not connect to {database_url}: {e}. Falling back to SQLite file storage.")
     engine = create_engine(
-        fallback_url,
+        DEFAULT_SQLITE_URL,
         connect_args={"check_same_thread": False},
         pool_pre_ping=True
     )

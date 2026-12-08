@@ -1075,7 +1075,7 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
                       </div>
                       {fault.attachment_url && (
                         <a
-                          href={`http://localhost:8000${fault.attachment_url}`}
+                          href={fault.attachment_url}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center text-[10px] text-blue-600 hover:underline mt-1"
@@ -1527,7 +1527,7 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
                   <Paperclip className="h-4 w-4 text-slate-500" />
                   <span className="font-medium text-slate-700">Supporting File Attachment:</span>
                   <a
-                    href={`http://localhost:8000${selectedDetailFault.attachment_url}`}
+                    href={selectedDetailFault.attachment_url}
                     target="_blank"
                     rel="noreferrer"
                     className="text-blue-600 font-semibold hover:underline"

@@ -2,6 +2,10 @@ import os
 from pydantic_settings import BaseSettings
 from typing import List
 
+BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+DEFAULT_SQLITE_PATH = os.path.join(BACKEND_DIR, "inventory_smvitm.db").replace("\\", "/")
+DEFAULT_SQLITE_URL = f"sqlite:///{DEFAULT_SQLITE_PATH}"
+
 class Settings(BaseSettings):
     PROJECT_NAME: str = "SMVITM AI-Powered Smart Inventory Management System"
     PROJECT_SUBTITLE: str = "AI-Powered Smart Inventory Management System for College Laboratories"
@@ -14,7 +18,7 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # 24 hours
     
     # Database: configured for PostgreSQL with automated SQLite fallback if PostgreSQL is not running
-    DATABASE_URL: str = os.getenv("DATABASE_URL", "sqlite:///./inventory_smvitm.db")
+    DATABASE_URL: str = os.getenv("DATABASE_URL", DEFAULT_SQLITE_URL)
     
     CORS_ORIGINS: List[str] = [
         "http://localhost:5173",
@@ -23,7 +27,7 @@ class Settings(BaseSettings):
         "http://127.0.0.1:3000"
     ]
     
-    UPLOAD_DIR: str = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "uploads")
+    UPLOAD_DIR: str = os.path.join(BACKEND_DIR, "uploads")
     
     # SMTP Email configuration
     SMTP_HOST: str = os.getenv("SMTP_HOST", "")
