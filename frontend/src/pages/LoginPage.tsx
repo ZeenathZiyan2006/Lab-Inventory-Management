@@ -676,9 +676,6 @@ export const LoginPage: React.FC = () => {
 
                 {demoOpen && (
                   <div className="mt-2 pt-2 border-t border-slate-200/60">
-                    <p className="text-[10px] text-slate-500 mb-2">
-                      Institutional Demo Accounts (Universal Password: <span className="font-mono font-bold text-slate-700 bg-slate-200 px-1 py-0.5 rounded">Demo@123</span>):
-                    </p>
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                       <button
                         type="button"
@@ -686,7 +683,7 @@ export const LoginPage: React.FC = () => {
                         className="px-2 py-1 bg-[#E0F2FE] hover:bg-[#BAE6FD] text-[#0369A1] border border-[#BAE6FD] rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left"
                       >
                         <FlaskConical className="h-3 w-3 flex-shrink-0" />
-                        <span className="truncate">Chitrakala (Instructor)</span>
+                        <span className="truncate">Instructor</span>
                       </button>
 
                       <button
@@ -704,7 +701,7 @@ export const LoginPage: React.FC = () => {
                         className="px-2 py-1 bg-[#DCFCE7] hover:bg-[#BBF7D0] text-[#15803D] border border-[#BBF7D0] rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left"
                       >
                         <UserCheck className="h-3 w-3 flex-shrink-0" />
-                        <span className="truncate">Tejaswini H (HOD)</span>
+                        <span className="truncate">HOD</span>
                       </button>
 
                       <button
@@ -713,7 +710,7 @@ export const LoginPage: React.FC = () => {
                         className="px-2 py-1 bg-[#FFE4E6] hover:bg-[#FECDD3] text-[#9F1239] border border-[#FECDD3] rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left"
                       >
                         <Award className="h-3 w-3 flex-shrink-0" />
-                        <span className="truncate">Dr. Nagaraj Bhat (Principal)</span>
+                        <span className="truncate">Principal</span>
                       </button>
 
                       <button
@@ -722,7 +719,7 @@ export const LoginPage: React.FC = () => {
                         className="px-2 py-1 bg-[#F3E8FF] hover:bg-[#E9D5FF] text-[#6B21A8] border border-[#E9D5FF] rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left"
                       >
                         <KeyRound className="h-3 w-3 flex-shrink-0" />
-                        <span className="truncate">Thrisha (Admin)</span>
+                        <span className="truncate">Admin</span>
                       </button>
 
                       <button
@@ -731,7 +728,7 @@ export const LoginPage: React.FC = () => {
                         className="px-2 py-1 bg-[#CCFBF1] hover:bg-[#99F6E4] text-[#0F766E] border border-[#99F6E4] rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left"
                       >
                         <Server className="h-3 w-3 flex-shrink-0 text-[#0D9488]" />
-                        <span className="truncate">Server (Controller)</span>
+                        <span className="truncate">Server / Controller</span>
                       </button>
                     </div>
                   </div>
