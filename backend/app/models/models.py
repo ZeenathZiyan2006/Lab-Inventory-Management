@@ -80,10 +80,14 @@ class PurchaseStatus(str, enum.Enum):
     PROCURED = "Procured"
 
 class EWasteStatus(str, enum.Enum):
+    RECOMMENDED = "Recommended for E-Waste"
+    STORE_REVIEW = "Awaiting Store Review"
+    PENDING_PRINCIPAL = "Awaiting Principal Approval"
     IDENTIFIED = "Identified"
     APPROVED = "Approved for Condemnation"
     DISPATCHED = "Dispatched to Recycler"
     RECYCLED = "Recycled & Destroyed"
+    REJECTED = "Rejected"
 
 class EWasteCategory(str, enum.Enum):
     COMPUTING = "Computing Equipment (CPU/Laptops/Servers)"
@@ -172,10 +176,51 @@ class Asset(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
+    # Extended Master Record: Specs, Condition & Separate Location Tracking
+    brand = Column(String(100), nullable=True)
+    technical_specs = Column(Text, nullable=True)
+    quantity = Column(Integer, default=1, nullable=True)
+    condition = Column(String(80), nullable=True)  # Working, Not Working, Repair Required, Under Maintenance, Beyond Repair, Recommended for E-Waste
+    location_status = Column(String(80), nullable=True)  # Assigned to Laboratory, Available in Store, Sent for Repair, At Technician / Service Centre, etc.
+    current_custodian = Column(String(150), nullable=True)
+    previous_location = Column(String(150), nullable=True)
+    last_movement_at = Column(DateTime, nullable=True)
+    expected_return_date = Column(DateTime, nullable=True)
+
+    # Extended Purchase & Supplier Details
+    po_or_invoice_number = Column(String(100), nullable=True)
+    total_purchase_cost = Column(Float, nullable=True)
+    purchase_ref_number = Column(String(100), nullable=True)
+    installation_date = Column(DateTime, nullable=True)
+    supplier_name = Column(String(150), nullable=True)
+    supplier_address = Column(Text, nullable=True)
+    supplier_contact_person = Column(String(120), nullable=True)
+    supplier_phone = Column(String(50), nullable=True)
+    supplier_email = Column(String(120), nullable=True)
+    supplier_website = Column(String(200), nullable=True)
+    manufacturer_contact = Column(String(200), nullable=True)
+    service_centre_details = Column(Text, nullable=True)
+    service_provider_contact = Column(String(200), nullable=True)
+
+    # Separate Warranty & Guarantee Details
+    warranty_available = Column(Boolean, nullable=True)
+    warranty_start_date = Column(DateTime, nullable=True)
+    warranty_duration = Column(String(80), nullable=True)
+    warranty_terms = Column(Text, nullable=True)
+    warranty_covered_parts = Column(Text, nullable=True)
+    extended_warranty_info = Column(Text, nullable=True)
+    guarantee_available = Column(Boolean, nullable=True)
+    guarantee_start_date = Column(DateTime, nullable=True)
+    guarantee_end_date = Column(DateTime, nullable=True)
+    guarantee_duration = Column(String(80), nullable=True)
+
     laboratory = relationship("Laboratory", back_populates="assets")
+    department = relationship("Department")
     history = relationship("InventoryHistory", back_populates="asset", cascade="all, delete-orphan")
     fault_reports = relationship("FaultReport", back_populates="asset")
     telemetry = relationship("AssetTelemetry", back_populates="asset", uselist=False, cascade="all, delete-orphan")
+    documents = relationship("EquipmentDocument", back_populates="asset", cascade="all, delete-orphan")
+    movements = relationship("EquipmentMovement", back_populates="asset", cascade="all, delete-orphan")
 
 class AssetTelemetry(Base):
     __tablename__ = "asset_telemetry"
@@ -224,9 +269,26 @@ class EWasteItem(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
+    recommended_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    recommended_date = Column(DateTime, nullable=True)
+    damage_details = Column(Text, nullable=True)
+    condition_at_recommendation = Column(String(80), nullable=True)
+    photo_url = Column(String(255), nullable=True)
+    store_reviewed_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    store_review_notes = Column(Text, nullable=True)
+    store_reviewed_at = Column(DateTime, nullable=True)
+    requires_principal_approval = Column(Boolean, default=True)
+    forwarded_to_principal_at = Column(DateTime, nullable=True)
+    original_cost = Column(Float, nullable=True)
+    purchase_date_str = Column(String(50), nullable=True)
+    disposal_method = Column(String(120), nullable=True)
+    responsible_person = Column(String(150), nullable=True)
+
     asset = relationship("Asset", backref="ewaste_record")
     laboratory = relationship("Laboratory")
     approved_by = relationship("User", foreign_keys=[approved_by_id])
+    recommended_by = relationship("User", foreign_keys=[recommended_by_id])
+    store_reviewed_by = relationship("User", foreign_keys=[store_reviewed_by_id])
 
 class BulkInventory(Base):
     __tablename__ = "bulk_inventory"
@@ -304,6 +366,20 @@ class FaultReport(Base):
     status = Column(Enum(FaultStatus), default=FaultStatus.REPORTED, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    # Extended Condition & Warranty/Service Provider Workflow
+    condition_reported = Column(String(80), nullable=True)
+    warranty_verified = Column(Boolean, default=False)
+    warranty_covered = Column(Boolean, nullable=True)
+    warranty_verification_notes = Column(Text, nullable=True)
+    service_provider_name = Column(String(150), nullable=True)
+    service_provider_contact = Column(String(150), nullable=True)
+    repair_quotation_ref = Column(String(100), nullable=True)
+    estimated_repair_cost = Column(Float, nullable=True)
+    estimated_repair_days = Column(Integer, nullable=True)
+    repair_workflow_stage = Column(String(80), nullable=True)  # Reported, Under Review, Warranty Verification, Warranty Service Requested, Repair Approval Pending, Under Repair, Repair Completed, Beyond Repair
+    repair_warranty_info = Column(String(150), nullable=True)
+    service_report_url = Column(String(255), nullable=True)
 
     asset = relationship("Asset", back_populates="fault_reports")
     bulk_item = relationship("BulkInventory", back_populates="fault_reports")
@@ -515,6 +591,19 @@ class PurchaseRequest(Base):
     # Backward compatibility
     procured_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     procured_at = Column(DateTime, nullable=True)
+
+    # Extended Supplier Delivery & Commissioning Tracking
+    funding_proposal_id = Column(Integer, nullable=True)
+    delivery_status = Column(String(80), nullable=True)  # Purchase Approval Pending, Approved for Purchase, Order Placed, Supplier Processing, Dispatched by Supplier, In Transit, Out for Delivery, Delivered to Institution, Partially Received, Awaiting Inspection, Inspection Completed, Installation Pending, Installed, Assigned to Laboratory
+    supplier_dispatch_date = Column(String(50), nullable=True)
+    tracking_number = Column(String(120), nullable=True)
+    tracking_url = Column(String(255), nullable=True)
+    courier_details = Column(String(200), nullable=True)
+    actual_arrival_date = Column(DateTime, nullable=True)
+    inspection_status = Column(String(80), nullable=True)
+    installation_status = Column(String(80), nullable=True)
+    warranty_duration = Column(String(80), nullable=True)
+    guarantee_duration = Column(String(80), nullable=True)
     
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -688,6 +777,7 @@ class LabExchangeRequest(Base):
     external_contact_info = Column(String(200), nullable=True)
     our_hod_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     purpose = Column(Text, nullable=True)
+    origin_scope = Column(String(80), nullable=True)  # Within Same Lab/Dept, Other Dept Within College, External Institution
 
     # Equipment & Request Details
     equipment_name = Column(String(200), nullable=False)
@@ -773,4 +863,212 @@ class ExchangeStatusHistory(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
     exchange = relationship("LabExchangeRequest", back_populates="status_history")
+    user = relationship("User")
+
+
+# ==============================================================================
+# EQUIPMENT DOCUMENTS, COST COMPARISONS, FUNDING PROPOSALS & TRACKING
+# ==============================================================================
+class EquipmentDocument(Base):
+    __tablename__ = "equipment_documents"
+
+    id = Column(Integer, primary_key=True, index=True)
+    asset_id = Column(Integer, ForeignKey("assets.id", ondelete="CASCADE"), nullable=False)
+    document_type = Column(String(80), nullable=False)  # Purchase Invoice, Warranty Certificate, Guarantee Certificate, Supplier Quotation, Repair Estimate, Service Report, Maintenance Record, Replacement Document, Approval Document, Equipment Photograph
+    title = Column(String(150), nullable=False)
+    file_url = Column(String(255), nullable=False)
+    notes = Column(Text, nullable=True)
+    uploaded_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    uploaded_at = Column(DateTime, default=datetime.utcnow)
+
+    asset = relationship("Asset", back_populates="documents")
+    uploaded_by = relationship("User")
+
+
+class RepairPurchaseComparison(Base):
+    __tablename__ = "repair_vs_purchase_comparisons"
+
+    id = Column(Integer, primary_key=True, index=True)
+    comparison_number = Column(String(50), unique=True, index=True, nullable=False)
+    asset_id = Column(Integer, ForeignKey("assets.id"), nullable=True)
+    fault_id = Column(Integer, ForeignKey("fault_reports.id"), nullable=True)
+    prepared_by_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+
+    # A. Repair Cost Evaluation
+    current_condition = Column(String(80), nullable=True)
+    original_purchase_price = Column(Float, nullable=True)
+    purchase_date_str = Column(String(50), nullable=True)
+    equipment_age_str = Column(String(80), nullable=True)
+    warranty_status_str = Column(String(120), nullable=True)
+    previous_repair_expenses = Column(Float, default=0.0)
+    current_repair_quotation = Column(Float, default=0.0)
+    spare_parts_cost = Column(Float, default=0.0)
+    service_charges = Column(Float, default=0.0)
+    transport_charges = Column(Float, default=0.0)
+    total_repair_cost = Column(Float, default=0.0)
+    estimated_repair_days = Column(Integer, nullable=True)
+    expected_usable_life_repair = Column(String(80), nullable=True)
+    repair_warranty = Column(String(80), nullable=True)
+    repair_notes = Column(Text, nullable=True)
+
+    # B. New Equipment Purchase Evaluation
+    new_equipment_name = Column(String(200), nullable=False)
+    new_brand_model = Column(String(150), nullable=True)
+    new_supplier_name = Column(String(150), nullable=True)
+    new_supplier_contact = Column(String(150), nullable=True)
+    new_quotation_amount = Column(Float, default=0.0)
+    new_additional_costs = Column(Float, default=0.0)
+    new_installation_cost = Column(Float, default=0.0)
+    total_new_cost = Column(Float, default=0.0)
+    expected_delivery_days = Column(Integer, nullable=True)
+    new_warranty_duration = Column(String(80), nullable=True)
+    new_guarantee_duration = Column(String(80), nullable=True)
+    new_specs = Column(Text, nullable=True)
+    new_benefits = Column(Text, nullable=True)
+    expected_usable_life_new = Column(String(80), nullable=True)
+    new_quotes_json = Column(Text, nullable=True)  # Optional JSON array of additional supplier quotes
+    quotation_doc_url = Column(String(255), nullable=True)
+
+    # C & D. Comparison & Recommendation
+    cost_difference = Column(Float, default=0.0)
+    recommended_option = Column(String(80), nullable=False)  # Repair Existing Equipment, Purchase New Equipment, Replace Existing Equipment, Further Inspection Required
+    reason_for_recommendation = Column(Text, nullable=False)
+    technical_justification = Column(Text, nullable=True)
+    financial_justification = Column(Text, nullable=True)
+    risk_of_continued_repair = Column(Text, nullable=True)
+    benefits_of_new = Column(Text, nullable=True)
+    supporting_doc_url = Column(String(255), nullable=True)
+
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    asset = relationship("Asset")
+    fault = relationship("FaultReport")
+    prepared_by = relationship("User")
+
+
+class FundingProposal(Base):
+    __tablename__ = "funding_proposals"
+
+    id = Column(Integer, primary_key=True, index=True)
+    proposal_number = Column(String(50), unique=True, index=True, nullable=False)
+    comparison_id = Column(Integer, ForeignKey("repair_vs_purchase_comparisons.id"), nullable=True)
+    asset_id = Column(Integer, ForeignKey("assets.id"), nullable=True)
+    fault_id = Column(Integer, ForeignKey("fault_reports.id"), nullable=True)
+    department_id = Column(Integer, ForeignKey("departments.id"), nullable=True)
+    lab_id = Column(Integer, ForeignKey("laboratories.id"), nullable=True)
+    prepared_by_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+
+    equipment_name = Column(String(200), nullable=False)
+    reason = Column(Text, nullable=False)
+    existing_condition = Column(String(80), nullable=True)
+    original_purchase_info = Column(Text, nullable=True)
+    supplier_manufacturer_info = Column(Text, nullable=True)
+    warranty_guarantee_status = Column(String(150), nullable=True)
+    repair_cost_estimate = Column(Float, nullable=True)
+    new_purchase_estimate = Column(Float, nullable=True)
+    recommended_option = Column(String(80), nullable=False)
+    amount_requested = Column(Float, nullable=False)
+    store_recommendation = Column(Text, nullable=False)
+    hod_comments = Column(Text, nullable=True)
+    supporting_doc_url = Column(String(255), nullable=True)
+
+    status = Column(String(80), default="Pending Principal Approval", nullable=False)
+    principal_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    approved_option = Column(String(80), nullable=True)
+    approved_amount = Column(Float, nullable=True)
+    principal_remarks = Column(Text, nullable=True)
+    decided_at = Column(DateTime, nullable=True)
+
+    executed_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    actual_expenditure = Column(Float, nullable=True)
+    final_invoice_url = Column(String(255), nullable=True)
+    execution_notes = Column(Text, nullable=True)
+    executed_at = Column(DateTime, nullable=True)
+
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    comparison = relationship("RepairPurchaseComparison")
+    asset = relationship("Asset")
+    fault = relationship("FaultReport")
+    laboratory = relationship("Laboratory")
+    prepared_by = relationship("User", foreign_keys=[prepared_by_id])
+    principal = relationship("User", foreign_keys=[principal_id])
+    executed_by = relationship("User", foreign_keys=[executed_by_id])
+
+
+class EquipmentMovement(Base):
+    __tablename__ = "equipment_movements"
+
+    id = Column(Integer, primary_key=True, index=True)
+    tracking_id = Column(String(50), unique=True, index=True, nullable=False)
+    asset_id = Column(Integer, ForeignKey("assets.id", ondelete="CASCADE"), nullable=False)
+    movement_type = Column(String(80), nullable=False)  # Service Handover, Warranty Service, Paid Repair, Lab Transfer, Supplier Delivery, Store Assignment
+    from_location = Column(String(150), nullable=False)
+    to_location = Column(String(150), nullable=False)
+    from_lab_id = Column(Integer, ForeignKey("laboratories.id"), nullable=True)
+    to_lab_id = Column(Integer, ForeignKey("laboratories.id"), nullable=True)
+    responsible_person = Column(String(150), nullable=True)
+    handed_over_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    handed_over_by_name = Column(String(150), nullable=True)
+    received_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    received_by_name = Column(String(150), nullable=True)
+
+    # Service / Technician Handover Details
+    fault_id = Column(Integer, ForeignKey("fault_reports.id"), nullable=True)
+    technician_name = Column(String(150), nullable=True)
+    service_centre_name = Column(String(150), nullable=True)
+    service_contact_person = Column(String(150), nullable=True)
+    service_address = Column(Text, nullable=True)
+    service_phone = Column(String(50), nullable=True)
+    handover_reason = Column(Text, nullable=False)
+    fault_description = Column(Text, nullable=True)
+    quotation_ref = Column(String(100), nullable=True)
+    approval_ref = Column(String(100), nullable=True)
+    condition_at_handover = Column(String(80), nullable=True)
+    handover_doc_url = Column(String(255), nullable=True)
+    handover_notes = Column(Text, nullable=True)
+
+    handover_at = Column(DateTime, default=datetime.utcnow)
+    expected_return_date = Column(DateTime, nullable=True)
+    original_expected_return_date = Column(DateTime, nullable=True)
+    return_date_revision_reason = Column(Text, nullable=True)
+    actual_return_at = Column(DateTime, nullable=True)
+
+    service_stage = Column(String(80), default="Handed Over")
+    condition_after_return = Column(String(80), nullable=True)
+    work_completed = Column(Text, nullable=True)
+    actual_repair_cost = Column(Float, nullable=True)
+    service_report_url = Column(String(255), nullable=True)
+    repair_warranty = Column(String(100), nullable=True)
+    is_working_confirmed = Column(Boolean, default=False)
+    return_confirmed = Column(Boolean, default=False)
+    status = Column(String(80), default="Sent for Repair", nullable=False)
+
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    asset = relationship("Asset", back_populates="movements")
+    from_lab = relationship("Laboratory", foreign_keys=[from_lab_id])
+    to_lab = relationship("Laboratory", foreign_keys=[to_lab_id])
+    fault = relationship("FaultReport")
+    handed_over_by = relationship("User", foreign_keys=[handed_over_by_id])
+    received_by = relationship("User", foreign_keys=[received_by_id])
+    updates = relationship("EquipmentMovementUpdate", back_populates="movement", cascade="all, delete-orphan")
+
+
+class EquipmentMovementUpdate(Base):
+    __tablename__ = "equipment_movement_updates"
+
+    id = Column(Integer, primary_key=True, index=True)
+    movement_id = Column(Integer, ForeignKey("equipment_movements.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    user_name = Column(String(150), nullable=True)
+    stage = Column(String(80), nullable=False)
+    notes = Column(Text, nullable=True)
+    attachment_url = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    movement = relationship("EquipmentMovement", back_populates="updates")
     user = relationship("User")

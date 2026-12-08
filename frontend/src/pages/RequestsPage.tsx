@@ -118,6 +118,16 @@ interface PurchaseItem {
   ordered_cost?: number;
   expected_delivery_date?: string;
   order_notes?: string;
+  delivery_status?: string;
+  supplier_dispatch_date?: string;
+  tracking_number?: string;
+  tracking_url?: string;
+  courier_details?: string;
+  actual_arrival_date?: string;
+  inspection_status?: string;
+  installation_status?: string;
+  warranty_duration?: string;
+  guarantee_duration?: string;
   quantity_received: number;
   quantity_outstanding: number;
   procured_by_id?: number;
@@ -208,10 +218,22 @@ export const RequestsPage: React.FC = () => {
   // --- Retirement State ---
   const [retireReason, setRetireReason] = useState('');
 
+  // --- Supplier Delivery & Commissioning Tracking State ---
+  const [showTrackingModal, setShowTrackingModal] = useState<PurchaseItem | null>(null);
+  const [trkDeliveryStatus, setTrkDeliveryStatus] = useState('Order Placed');
+  const [trkDispatchDate, setTrkDispatchDate] = useState('');
+  const [trkNumber, setTrkNumber] = useState('');
+  const [trkUrl, setTrkUrl] = useState('');
+  const [trkCourier, setTrkCourier] = useState('');
+  const [trkInspection, setTrkInspection] = useState('');
+  const [trkInstallation, setTrkInstallation] = useState('');
+  const [trkNotes, setTrkNotes] = useState('');
+
+  const isStoreInCharge = user?.role === 'SERVER';
   const isHOD = user?.role === 'HOD';
   const isPrincipal = user?.role === 'PRINCIPAL';
-  const isAdmin = user?.role === 'ADMIN' || user?.role === 'SERVER';
-  const isApprover = isHOD || isPrincipal || isAdmin;
+  const isAdmin = user?.role === 'ADMIN';
+  const isApprover = isHOD || isPrincipal || isStoreInCharge;
 
   useEffect(() => {
     loadLabs();
@@ -415,6 +437,29 @@ export const RequestsPage: React.FC = () => {
     }
   };
 
+  const handleDeliveryTrackingSubmit = async () => {
+    if (!showTrackingModal) return;
+    try {
+      await apiRequest(`/requests/${showTrackingModal.id}/delivery-tracking`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          delivery_status: trkDeliveryStatus,
+          supplier_dispatch_date: trkDispatchDate || undefined,
+          tracking_number: trkNumber.trim() || undefined,
+          tracking_url: trkUrl.trim() || undefined,
+          courier_details: trkCourier.trim() || undefined,
+          inspection_status: trkInspection.trim() || undefined,
+          installation_status: trkInstallation.trim() || undefined,
+          notes: trkNotes.trim() || undefined
+        })
+      });
+      setShowTrackingModal(null);
+      loadRequests();
+    } catch (err: any) {
+      alert(`Delivery tracking update failed: ${err.message}`);
+    }
+  };
+
   const handleGoodsReceiptSubmit = async () => {
     if (!showReceiptModal) return;
 
@@ -572,16 +617,18 @@ export const RequestsPage: React.FC = () => {
             <span>Export CSV</span>
           </button>
 
-          <button
-            onClick={() => {
-              setShowCreateModal(true);
-              setFormError(null);
-            }}
-            className="flex items-center space-x-1.5 bg-navy-900 hover:bg-navy-800 text-white px-4 py-2 rounded-xl text-xs font-semibold transition shadow-xs"
-          >
-            <Plus className="h-4 w-4" />
-            <span>New Purchase Request</span>
-          </button>
+          {isStoreInCharge && (
+            <button
+              onClick={() => {
+                setShowCreateModal(true);
+                setFormError(null);
+              }}
+              className="flex items-center space-x-1.5 bg-navy-900 hover:bg-navy-800 text-white px-4 py-2 rounded-xl text-xs font-semibold transition shadow-xs"
+            >
+              <Plus className="h-4 w-4" />
+              <span>New Purchase Request</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -754,6 +801,11 @@ export const RequestsPage: React.FC = () => {
 
                     <td className="py-3.5 px-4">
                       <div>{getStatusBadge(req.status)}</div>
+                      {req.delivery_status && (
+                        <div className="text-[10px] font-semibold text-cyan-700 mt-0.5">
+                          Delivery: {req.delivery_status}
+                        </div>
+                      )}
                       <div className="text-[10px] text-slate-500 mt-1">
                         Received: <strong>{req.quantity_received}</strong> / {req.quantity} {req.unit}
                       </div>
@@ -793,8 +845,8 @@ export const RequestsPage: React.FC = () => {
                         </button>
                       )}
 
-                      {/* Place Purchase Order (PO) */}
-                      {(req.status === 'Approved' || req.status === 'Awaiting Procurement') && (
+                      {/* Place Purchase Order (PO) — Store In-charge Only */}
+                      {isStoreInCharge && (req.status === 'Approved' || req.status === 'Awaiting Procurement') && (
                         <button
                           onClick={() => {
                             setShowPOModal(req);
@@ -811,8 +863,29 @@ export const RequestsPage: React.FC = () => {
                         </button>
                       )}
 
-                      {/* Goods Receipt (Receive Items) */}
-                      {(req.status === 'Ordered' || req.status === 'Partially Received') && (
+                      {/* Supplier Delivery Tracking Update — Store In-charge Only */}
+                      {isStoreInCharge && ['Approved', 'Ordered', 'Partially Received', 'Received'].includes(req.status) && (
+                        <button
+                          onClick={() => {
+                            setShowTrackingModal(req);
+                            setTrkDeliveryStatus(req.delivery_status || 'Order Placed');
+                            setTrkDispatchDate(req.supplier_dispatch_date || '');
+                            setTrkNumber(req.tracking_number || '');
+                            setTrkUrl(req.tracking_url || '');
+                            setTrkCourier(req.courier_details || '');
+                            setTrkInspection(req.inspection_status || '');
+                            setTrkInstallation(req.installation_status || '');
+                            setTrkNotes('');
+                          }}
+                          className="px-2.5 py-1 bg-cyan-50 hover:bg-cyan-100 text-cyan-800 rounded-lg text-[11px] font-semibold transition"
+                        >
+                          <Truck className="h-3 w-3 inline mr-1" />
+                          Delivery Track
+                        </button>
+                      )}
+
+                      {/* Goods Receipt (Receive Items) — Store In-charge Only */}
+                      {isStoreInCharge && (req.status === 'Ordered' || req.status === 'Partially Received') && (
                         <button
                           onClick={() => {
                             setShowReceiptModal(req);
@@ -829,8 +902,8 @@ export const RequestsPage: React.FC = () => {
                         </button>
                       )}
 
-                      {/* Retire Old Asset (If Replacement) */}
-                      {req.request_type === 'Replacement' && req.linked_asset_id && (
+                      {/* Retire Old Asset (If Replacement) — Store In-charge Only */}
+                      {isStoreInCharge && req.request_type === 'Replacement' && req.linked_asset_id && (
                         <button
                           onClick={() => {
                             setShowRetireModal(req);
@@ -1607,6 +1680,83 @@ export const RequestsPage: React.FC = () => {
                 >
                   Confirm Retirement
                 </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================== */}
+      {/* MODAL 7: SUPPLIER DELIVERY & COMMISSIONING TRACKING      */}
+      {/* ======================================================== */}
+      {showTrackingModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200">
+            <div className="bg-navy-900 text-white p-4 flex justify-between items-center">
+              <h3 className="font-semibold text-sm">Supplier Delivery Tracking: {showTrackingModal.request_number}</h3>
+              <button onClick={() => setShowTrackingModal(null)} className="text-slate-400 hover:text-white">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Delivery & Commissioning Stage *</label>
+                  <select
+                    value={trkDeliveryStatus}
+                    onChange={(e) => setTrkDeliveryStatus(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  >
+                    {[
+                      'Purchase Approval Pending', 'Approved for Purchase', 'Order Placed',
+                      'Supplier Processing', 'Dispatched by Supplier', 'In Transit',
+                      'Out for Delivery', 'Delivered to Institution', 'Partially Received',
+                      'Awaiting Inspection', 'Inspection Completed', 'Installation Pending',
+                      'Installed', 'Assigned to Laboratory'
+                    ].map(st => <option key={st} value={st}>{st}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Supplier Dispatch Date</label>
+                  <input type="date" value={trkDispatchDate} onChange={(e) => setTrkDispatchDate(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Tracking Number</label>
+                  <input type="text" value={trkNumber} onChange={(e) => setTrkNumber(e.target.value)} placeholder="e.g. AWB-984321" className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Courier / Logistics Partner</label>
+                  <input type="text" value={trkCourier} onChange={(e) => setTrkCourier(e.target.value)} placeholder="BlueDart / DTDC / Direct Vendor" className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Inspection Status</label>
+                  <input type="text" value={trkInspection} onChange={(e) => setTrkInspection(e.target.value)} placeholder="e.g. Verified Specs & Seal" className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Installation Status</label>
+                  <input type="text" value={trkInstallation} onChange={(e) => setTrkInstallation(e.target.value)} placeholder="e.g. Installed in Lab 1" className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Tracking URL (Optional)</label>
+                <input type="text" value={trkUrl} onChange={(e) => setTrkUrl(e.target.value)} placeholder="https://..." className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Status Notes</label>
+                <textarea rows={2} value={trkNotes} onChange={(e) => setTrkNotes(e.target.value)} placeholder="Delivery remarks..." className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              </div>
+
+              <div className="pt-2 flex justify-end space-x-2">
+                <button onClick={() => setShowTrackingModal(null)} className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-medium">Cancel</button>
+                <button onClick={handleDeliveryTrackingSubmit} className="px-4 py-2 bg-cyan-700 hover:bg-cyan-800 text-white rounded-xl font-semibold">Save Tracking Update</button>
               </div>
             </div>
           </div>

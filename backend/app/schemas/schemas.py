@@ -139,6 +139,37 @@ class AssetCreate(BaseModel):
     warranty_expiry: Optional[datetime] = None
     status: Optional[AssetStatus] = AssetStatus.WORKING
 
+    # Extended Master Record Fields
+    brand: Optional[str] = None
+    technical_specs: Optional[str] = None
+    quantity: Optional[int] = 1
+    condition: Optional[str] = None
+    location_status: Optional[str] = None
+    current_custodian: Optional[str] = None
+    po_or_invoice_number: Optional[str] = None
+    total_purchase_cost: Optional[float] = None
+    purchase_ref_number: Optional[str] = None
+    installation_date: Optional[datetime] = None
+    supplier_name: Optional[str] = None
+    supplier_address: Optional[str] = None
+    supplier_contact_person: Optional[str] = None
+    supplier_phone: Optional[str] = None
+    supplier_email: Optional[str] = None
+    supplier_website: Optional[str] = None
+    manufacturer_contact: Optional[str] = None
+    service_centre_details: Optional[str] = None
+    service_provider_contact: Optional[str] = None
+    warranty_available: Optional[bool] = None
+    warranty_start_date: Optional[datetime] = None
+    warranty_duration: Optional[str] = None
+    warranty_terms: Optional[str] = None
+    warranty_covered_parts: Optional[str] = None
+    extended_warranty_info: Optional[str] = None
+    guarantee_available: Optional[bool] = None
+    guarantee_start_date: Optional[datetime] = None
+    guarantee_end_date: Optional[datetime] = None
+    guarantee_duration: Optional[str] = None
+
     @field_validator("status", mode="before")
     @classmethod
     def normalize_status(cls, v):
@@ -162,6 +193,36 @@ class AssetUpdate(BaseModel):
     status: Optional[AssetStatus] = None
     reason: Optional[str] = None
 
+    brand: Optional[str] = None
+    technical_specs: Optional[str] = None
+    quantity: Optional[int] = None
+    condition: Optional[str] = None
+    location_status: Optional[str] = None
+    current_custodian: Optional[str] = None
+    po_or_invoice_number: Optional[str] = None
+    total_purchase_cost: Optional[float] = None
+    purchase_ref_number: Optional[str] = None
+    installation_date: Optional[datetime] = None
+    supplier_name: Optional[str] = None
+    supplier_address: Optional[str] = None
+    supplier_contact_person: Optional[str] = None
+    supplier_phone: Optional[str] = None
+    supplier_email: Optional[str] = None
+    supplier_website: Optional[str] = None
+    manufacturer_contact: Optional[str] = None
+    service_centre_details: Optional[str] = None
+    service_provider_contact: Optional[str] = None
+    warranty_available: Optional[bool] = None
+    warranty_start_date: Optional[datetime] = None
+    warranty_duration: Optional[str] = None
+    warranty_terms: Optional[str] = None
+    warranty_covered_parts: Optional[str] = None
+    extended_warranty_info: Optional[str] = None
+    guarantee_available: Optional[bool] = None
+    guarantee_start_date: Optional[datetime] = None
+    guarantee_end_date: Optional[datetime] = None
+    guarantee_duration: Optional[str] = None
+
     @field_validator("status", mode="before")
     @classmethod
     def normalize_status(cls, v):
@@ -184,6 +245,20 @@ class AssetStatusUpdate(BaseModel):
                     return member
         return v
 
+class EquipmentDocumentResponse(BaseModel):
+    id: int
+    asset_id: int
+    document_type: str
+    title: str
+    file_url: str
+    notes: Optional[str] = None
+    uploaded_by_id: Optional[int] = None
+    uploaded_by_name: Optional[str] = None
+    uploaded_at: datetime
+
+    class Config:
+        from_attributes = True
+
 class AssetResponse(BaseModel):
     id: int
     asset_id: str
@@ -205,6 +280,49 @@ class AssetResponse(BaseModel):
     telemetry: Optional[dict] = None
     created_at: datetime
     updated_at: datetime
+
+    # Extended Master Record & Computed Coverage Fields
+    brand: Optional[str] = None
+    technical_specs: Optional[str] = None
+    quantity: Optional[int] = 1
+    condition: Optional[str] = None
+    location_status: Optional[str] = None
+    current_custodian: Optional[str] = None
+    previous_location: Optional[str] = None
+    last_movement_at: Optional[datetime] = None
+    expected_return_date: Optional[datetime] = None
+
+    po_or_invoice_number: Optional[str] = None
+    total_purchase_cost: Optional[float] = None
+    purchase_ref_number: Optional[str] = None
+    installation_date: Optional[datetime] = None
+    supplier_name: Optional[str] = None
+    supplier_address: Optional[str] = None
+    supplier_contact_person: Optional[str] = None
+    supplier_phone: Optional[str] = None
+    supplier_email: Optional[str] = None
+    supplier_website: Optional[str] = None
+    manufacturer_contact: Optional[str] = None
+    service_centre_details: Optional[str] = None
+    service_provider_contact: Optional[str] = None
+
+    warranty_available: Optional[bool] = None
+    warranty_start_date: Optional[datetime] = None
+    warranty_duration: Optional[str] = None
+    warranty_terms: Optional[str] = None
+    warranty_covered_parts: Optional[str] = None
+    extended_warranty_info: Optional[str] = None
+    warranty_status: str = "Not Recorded"
+    remaining_warranty_days: Optional[int] = None
+    warranty_expiring_soon: bool = False
+
+    guarantee_available: Optional[bool] = None
+    guarantee_start_date: Optional[datetime] = None
+    guarantee_end_date: Optional[datetime] = None
+    guarantee_duration: Optional[str] = None
+    guarantee_status: str = "Not Recorded"
+    remaining_guarantee_days: Optional[int] = None
+    guarantee_expiring_soon: bool = False
 
     class Config:
         from_attributes = True
@@ -247,6 +365,9 @@ class AssetDetailResponse(AssetResponse):
     department_name: Optional[str] = None
     history: List[InventoryHistoryResponse] = []
     active_fault: Optional[Any] = None
+    documents: List[EquipmentDocumentResponse] = []
+    movements: List[Any] = []
+    previous_repair_expenses: float = 0.0
 
 class BulkInventoryCreate(BaseModel):
     name: str
@@ -341,6 +462,21 @@ class FaultReportCreate(BaseModel):
     photo_url: Optional[str] = None
     is_safety_hazard: bool = False
     safety_warning: Optional[str] = None
+    condition_reported: Optional[str] = None  # Working, Not Working, Repair Required, Under Maintenance, Beyond Repair, Recommended for E-Waste
+
+
+class FaultWarrantyRepairUpdate(BaseModel):
+    warranty_verified: Optional[bool] = None
+    warranty_covered: Optional[bool] = None
+    warranty_verification_notes: Optional[str] = None
+    service_provider_name: Optional[str] = None
+    service_provider_contact: Optional[str] = None
+    repair_quotation_ref: Optional[str] = None
+    estimated_repair_cost: Optional[float] = None
+    estimated_repair_days: Optional[int] = None
+    repair_workflow_stage: Optional[str] = None
+    repair_warranty_info: Optional[str] = None
+    service_report_url: Optional[str] = None
 
 class RepairJobAssign(BaseModel):
     fault_id: Optional[int] = None
@@ -440,6 +576,19 @@ class FaultReportResponse(BaseModel):
     ai_suggested_priority: Optional[str] = None
     ai_confidence: Optional[float] = None
     status: FaultStatus
+    condition_reported: Optional[str] = None
+    warranty_verified: bool = False
+    warranty_covered: Optional[bool] = None
+    warranty_verification_notes: Optional[str] = None
+    service_provider_name: Optional[str] = None
+    service_provider_contact: Optional[str] = None
+    repair_quotation_ref: Optional[str] = None
+    estimated_repair_cost: Optional[float] = None
+    estimated_repair_days: Optional[int] = None
+    repair_workflow_stage: Optional[str] = None
+    repair_warranty_info: Optional[str] = None
+    service_report_url: Optional[str] = None
+    asset_purchase_info: Optional[Any] = None
     created_at: datetime
     updated_at: datetime
     repair_job: Optional[RepairJobResponse] = None
@@ -708,6 +857,32 @@ class PurchaseResponse(BaseModel):
     approval_decisions: List[PurchaseApprovalDecisionResponse] = []
     goods_receipts: List[GoodsReceiptRecordResponse] = []
     status_history: List[PurchaseStatusHistoryResponse] = []
+    funding_proposal_id: Optional[int] = None
+    delivery_status: Optional[str] = None
+    supplier_dispatch_date: Optional[str] = None
+    tracking_number: Optional[str] = None
+    tracking_url: Optional[str] = None
+    courier_details: Optional[str] = None
+    actual_arrival_date: Optional[datetime] = None
+    inspection_status: Optional[str] = None
+    installation_status: Optional[str] = None
+    warranty_duration: Optional[str] = None
+    guarantee_duration: Optional[str] = None
+
+
+class PurchaseDeliveryTrackingUpdate(BaseModel):
+    delivery_status: str
+    supplier_dispatch_date: Optional[str] = None
+    tracking_number: Optional[str] = None
+    tracking_url: Optional[str] = None
+    courier_details: Optional[str] = None
+    actual_arrival_date: Optional[datetime] = None
+    inspection_status: Optional[str] = None
+    installation_status: Optional[str] = None
+    assigned_lab_id: Optional[int] = None
+    warranty_duration: Optional[str] = None
+    guarantee_duration: Optional[str] = None
+    notes: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -890,6 +1065,13 @@ class ExternalExchangeCreate(BaseModel):
     reason: str
     required_date: str
     additional_message: Optional[str] = None
+    requires_principal_approval: bool = True
+    origin_scope: Optional[str] = "Other Dept / Lab Within College"
+
+
+class ExchangePrincipalPermissionChoice(BaseModel):
+    requires_principal_approval: bool
+    hod_recommendation: Optional[str] = None
 
 
 class InternalExchangeRespond(BaseModel):
@@ -985,6 +1167,7 @@ class LabExchangeResponse(BaseModel):
     our_hod_id: Optional[int] = None
     our_hod_name: Optional[str] = None
     purpose: Optional[str] = None
+    origin_scope: Optional[str] = None
 
     equipment_name: str
     quantity: int
@@ -1026,3 +1209,128 @@ class LabExchangeResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+# ==============================================================================
+# REPAIR VS PURCHASE COMPARISON, FUNDING PROPOSALS & MOVEMENT TRACKING
+# ==============================================================================
+class ComparisonCreate(BaseModel):
+    asset_id: Optional[int] = None
+    fault_id: Optional[int] = None
+    current_condition: Optional[str] = None
+    original_purchase_price: Optional[float] = None
+    purchase_date_str: Optional[str] = None
+    equipment_age_str: Optional[str] = None
+    warranty_status_str: Optional[str] = None
+    previous_repair_expenses: float = 0.0
+    current_repair_quotation: float = 0.0
+    spare_parts_cost: float = 0.0
+    service_charges: float = 0.0
+    transport_charges: float = 0.0
+    estimated_repair_days: Optional[int] = None
+    expected_usable_life_repair: Optional[str] = None
+    repair_warranty: Optional[str] = None
+    repair_notes: Optional[str] = None
+
+    new_equipment_name: str
+    new_brand_model: Optional[str] = None
+    new_supplier_name: Optional[str] = None
+    new_supplier_contact: Optional[str] = None
+    new_quotation_amount: float = 0.0
+    new_additional_costs: float = 0.0
+    new_installation_cost: float = 0.0
+    expected_delivery_days: Optional[int] = None
+    new_warranty_duration: Optional[str] = None
+    new_guarantee_duration: Optional[str] = None
+    new_specs: Optional[str] = None
+    new_benefits: Optional[str] = None
+    expected_usable_life_new: Optional[str] = None
+    new_quotes_json: Optional[str] = None
+    quotation_doc_url: Optional[str] = None
+
+    recommended_option: str
+    reason_for_recommendation: str
+    technical_justification: Optional[str] = None
+    financial_justification: Optional[str] = None
+    risk_of_continued_repair: Optional[str] = None
+    benefits_of_new: Optional[str] = None
+    supporting_doc_url: Optional[str] = None
+
+
+class FundingProposalCreate(BaseModel):
+    comparison_id: Optional[int] = None
+    asset_id: Optional[int] = None
+    fault_id: Optional[int] = None
+    department_id: Optional[int] = None
+    lab_id: Optional[int] = None
+    equipment_name: str
+    reason: str
+    existing_condition: Optional[str] = None
+    original_purchase_info: Optional[str] = None
+    supplier_manufacturer_info: Optional[str] = None
+    warranty_guarantee_status: Optional[str] = None
+    repair_cost_estimate: Optional[float] = None
+    new_purchase_estimate: Optional[float] = None
+    recommended_option: str
+    amount_requested: float
+    store_recommendation: str
+    hod_comments: Optional[str] = None
+    supporting_doc_url: Optional[str] = None
+
+
+class FundingPrincipalDecision(BaseModel):
+    decision: str  # Approved for Repair, Approved for New Equipment Purchase, Approved with Modifications, Rejected, Additional Information Required, Revised Quotation Requested
+    approved_option: Optional[str] = None
+    approved_amount: Optional[float] = None
+    principal_remarks: Optional[str] = None
+
+
+class FundingExecutePayload(BaseModel):
+    actual_expenditure: Optional[float] = None
+    final_invoice_url: Optional[str] = None
+    execution_notes: Optional[str] = None
+
+
+class MovementHandoverCreate(BaseModel):
+    asset_id: int
+    movement_type: str = "Service Handover"  # Service Handover, Warranty Service, Paid Repair, Lab Transfer, Supplier Delivery, Store Assignment
+    from_location: Optional[str] = None
+    to_location: str
+    from_lab_id: Optional[int] = None
+    to_lab_id: Optional[int] = None
+    responsible_person: Optional[str] = None
+    fault_id: Optional[int] = None
+    technician_name: Optional[str] = None
+    service_centre_name: Optional[str] = None
+    service_contact_person: Optional[str] = None
+    service_address: Optional[str] = None
+    service_phone: Optional[str] = None
+    handover_reason: str
+    fault_description: Optional[str] = None
+    quotation_ref: Optional[str] = None
+    approval_ref: Optional[str] = None
+    condition_at_handover: Optional[str] = None
+    handover_doc_url: Optional[str] = None
+    handover_notes: Optional[str] = None
+    expected_return_date: Optional[datetime] = None
+
+
+class MovementStageUpdate(BaseModel):
+    service_stage: str  # Handed Over, Received by Technician, Under Inspection, Awaiting Spare Parts, Repair in Progress, Ready for Return, Returned to Lab, Delayed
+    notes: Optional[str] = None
+    expected_return_date: Optional[datetime] = None
+    return_date_revision_reason: Optional[str] = None
+    attachment_url: Optional[str] = None
+
+
+class MovementConfirmReturn(BaseModel):
+    received_by_name: Optional[str] = None
+    destination_location: Optional[str] = None
+    to_lab_id: Optional[int] = None
+    condition_after_return: str  # Working, Under Observation, Repair Unsuccessful, Beyond Repair
+    work_completed: str
+    actual_repair_cost: Optional[float] = None
+    service_report_url: Optional[str] = None
+    repair_warranty: Optional[str] = None
+    is_working_confirmed: bool = True
+    notes: Optional[str] = None

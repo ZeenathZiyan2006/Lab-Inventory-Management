@@ -1,0 +1,434 @@
+import React, { useEffect, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { apiRequest } from '../services/api';
+import {
+  Trash2,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Truck,
+  FileText,
+  X,
+  CheckCircle2,
+  AlertTriangle,
+} from 'lucide-react';
+
+export const EwastePage: React.FC = () => {
+  const { user } = useAuth();
+  const canRecommend = ['LAB_INSTRUCTOR', 'SERVER', 'ADMIN'].includes(user?.role || '');
+  const isStore = user?.role === 'SERVER';
+  const canApprove = ['PRINCIPAL', 'ADMIN', 'SERVER'].includes(user?.role || '');
+  const canDispatch = ['SERVER', 'ADMIN'].includes(user?.role || '');
+
+  const [items, setItems] = useState<any[]>([]);
+  const [summary, setSummary] = useState<any>(null);
+  const [assets, setAssets] = useState<any[]>([]);
+  const [labs, setLabs] = useState<any[]>([]);
+  const [statusFilter, setStatusFilter] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  // Recommend Modal
+  const [showRecommendModal, setShowRecommendModal] = useState(false);
+  const [recAssetId, setRecAssetId] = useState('');
+  const [recCondition, setRecCondition] = useState('Beyond Repair');
+  const [recDamage, setRecDamage] = useState('');
+  const [recReason, setRecReason] = useState('');
+  const [recWeight, setRecWeight] = useState('5');
+
+  // Store Review Modal
+  const [showStoreModal, setShowStoreModal] = useState<any>(null);
+  const [stDecision, setStDecision] = useState('Forward to Principal');
+  const [stNotes, setStNotes] = useState('');
+
+  // Approve Modal
+  const [showApproveModal, setShowApproveModal] = useState<any>(null);
+  const [apNotes, setApNotes] = useState('Verified beyond economical repair. Approved for authorized E-Waste disposal.');
+
+  // Dispatch Modal
+  const [showDispatchModal, setShowDispatchModal] = useState<any>(null);
+  const [dpRecycler, setDpRecycler] = useState('KSPCB Authorized E-Waste Recycler');
+  const [dpLicense, setDpLicense] = useState('KSPCB/CPCB/EW-2026/8492');
+  const [dpGatePass, setDpGatePass] = useState('');
+  const [dpSalvage, setDpSalvage] = useState('0');
+
+  // Certificate Modal
+  const [certData, setCertData] = useState<any>(null);
+
+  useEffect(() => {
+    loadData();
+    loadRefs();
+  }, [statusFilter]);
+
+  const loadRefs = async () => {
+    try {
+      const [aRes, lRes] = await Promise.all([
+        apiRequest<any>('/inventory/assets?page=1&page_size=100'),
+        apiRequest<any[]>('/labs'),
+      ]);
+      setAssets(aRes.items || []);
+      setLabs(lRes || []);
+    } catch {
+      // ignore
+    }
+  };
+
+  const loadData = async () => {
+    setLoading(true);
+    try {
+      const [listRes, sumRes] = await Promise.all([
+        apiRequest<any[]>(`/ewaste${statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : ''}`),
+        apiRequest<any>('/ewaste/summary'),
+      ]);
+      setItems(listRes || []);
+      setSummary(sumRes || null);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRecommend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!recAssetId) {
+      alert('Please select equipment to recommend for E-Waste review.');
+      return;
+    }
+    try {
+      await apiRequest('/ewaste/recommend', {
+        method: 'POST',
+        body: JSON.stringify({
+          asset_id: Number(recAssetId),
+          condition_at_recommendation: recCondition,
+          damage_details: recDamage.trim(),
+          reason_for_condemnation: recReason.trim(),
+          estimated_weight_kg: Number(recWeight || 2),
+        }),
+      });
+      setShowRecommendModal(false);
+      setRecDamage('');
+      setRecReason('');
+      loadData();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  const handleStoreReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!showStoreModal) return;
+    try {
+      await apiRequest(`/ewaste/${showStoreModal.id}/store-review`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          decision: stDecision,
+          store_review_notes: stNotes.trim(),
+        }),
+      });
+      setShowStoreModal(null);
+      setStNotes('');
+      loadData();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  const handleApprove = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!showApproveModal) return;
+    try {
+      await apiRequest(`/ewaste/${showApproveModal.id}/approve`, {
+        method: 'PUT',
+        body: JSON.stringify({ approval_notes: apNotes.trim() }),
+      });
+      setShowApproveModal(null);
+      loadData();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  const handleDispatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!showDispatchModal) return;
+    try {
+      await apiRequest(`/ewaste/${showDispatchModal.id}/dispatch`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          recycler_name: dpRecycler.trim(),
+          recycler_license_no: dpLicense.trim(),
+          gate_pass_number: dpGatePass.trim(),
+          salvage_value: Number(dpSalvage || 0),
+        }),
+      });
+      setShowDispatchModal(null);
+      setDpGatePass('');
+      loadData();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  const openCertificate = async (id: number) => {
+    try {
+      const data = await apiRequest<any>(`/ewaste/${id}/certificate`);
+      setCertData(data);
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold text-navy-900">E-Waste & Condemnation Management</h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Structured e-waste workflow: Lab Instructor recommendation → Store In-charge inspection → Principal approval → Certified Recycler disposal (history preserved).
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={loadData} className="flex items-center space-x-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold">
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+          {canRecommend && (
+            <button onClick={() => setShowRecommendModal(true)} className="flex items-center space-x-1.5 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-semibold">
+              <Plus className="h-4 w-4" />
+              <span>Recommend Equipment for E-Waste</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {summary && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="bg-white p-4 rounded-xl border border-slate-200">
+            <div className="text-[11px] text-slate-500">Total E-Waste Records</div>
+            <div className="text-2xl font-bold text-navy-900">{summary.total_items}</div>
+          </div>
+          <div className="bg-amber-50 p-4 rounded-xl border border-amber-200">
+            <div className="text-[11px] text-amber-800">Pending Review / Principal</div>
+            <div className="text-2xl font-bold text-amber-800">{summary.pending_approval}</div>
+          </div>
+          <div className="bg-emerald-50 p-4 rounded-xl border border-emerald-200">
+            <div className="text-[11px] text-emerald-800">Approved Condemnations</div>
+            <div className="text-2xl font-bold text-emerald-800">{summary.approved_count}</div>
+          </div>
+          <div className="bg-blue-50 p-4 rounded-xl border border-blue-200">
+            <div className="text-[11px] text-blue-800">Dispatched / Salvage</div>
+            <div className="text-xl font-bold text-blue-900">{summary.dispatched_count} ({summary.total_weight_kg} kg)</div>
+          </div>
+        </div>
+      )}
+
+      <div className="bg-white p-3.5 rounded-xl border border-slate-200 flex items-center justify-between text-xs">
+        <span className="font-semibold text-slate-700 flex items-center space-x-1.5">
+          <AlertTriangle className="h-4 w-4 text-amber-600" />
+          <span>Damaged equipment is only retired after formal Store review and Principal approval. Historical records are never deleted.</span>
+        </span>
+        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-xl bg-white">
+          <option value="">All E-Waste Stages</option>
+          <option value="Recommended for E-Waste">Recommended for E-Waste</option>
+          <option value="Awaiting Store Review">Awaiting Store Review</option>
+          <option value="Awaiting Principal Approval">Awaiting Principal Approval</option>
+          <option value="Approved for Condemnation">Approved for Condemnation</option>
+          <option value="Dispatched to Recycler">Dispatched to Recycler</option>
+          <option value="Rejected">Rejected</option>
+        </select>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        {items.length === 0 ? (
+          <div className="p-10 text-center text-xs text-slate-500">No e-waste records found.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                  <th className="py-3 px-4">Batch #</th>
+                  <th className="py-3 px-4">Equipment & Lab</th>
+                  <th className="py-3 px-4">Reason & Damage</th>
+                  <th className="py-3 px-4">Recommended / Reviewed</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Workflow Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {items.map((it) => (
+                  <tr key={it.id} className="hover:bg-slate-50">
+                    <td className="py-3 px-4 font-mono font-bold text-navy-900">
+                      {it.batch_number}
+                      <div className="text-[10px] font-sans text-slate-400">{it.estimated_weight_kg} kg</div>
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="font-bold text-slate-900">{it.item_name}</div>
+                      <div className="text-[10px] text-slate-500">{it.asset_custom_id || 'Manual'} • {it.lab_name}</div>
+                    </td>
+                    <td className="py-3 px-4 max-w-xs">
+                      <div className="text-slate-800">{it.reason_for_condemnation}</div>
+                      {it.damage_details && <div className="text-[10px] text-slate-500">{it.damage_details}</div>}
+                    </td>
+                    <td className="py-3 px-4 text-[11px]">
+                      <div>Rec: <strong>{it.recommended_by_name || 'Auto'}</strong></div>
+                      {it.store_reviewed_by_name && <div>Store: <strong>{it.store_reviewed_by_name}</strong></div>}
+                      {it.approved_by_name && <div>Approved: <strong>{it.approved_by_name}</strong></div>}
+                    </td>
+                    <td className="py-3 px-4">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${it.status.includes('Approved') || it.status.includes('Dispatched') ? 'bg-emerald-100 text-emerald-800' : it.status === 'Rejected' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}`}>
+                        {it.status}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+                      {isStore && ['Recommended for E-Waste', 'Identified', 'Awaiting Store Review'].includes(it.status) && (
+                        <button onClick={() => { setShowStoreModal(it); setStNotes(''); }} className="px-2.5 py-1 bg-blue-600 text-white rounded-lg text-[11px] font-semibold">
+                          Store Review
+                        </button>
+                      )}
+                      {canApprove && ['Awaiting Principal Approval', 'Awaiting Store Review', 'Recommended for E-Waste', 'Identified'].includes(it.status) && (
+                        <button onClick={() => setShowApproveModal(it)} className="px-2.5 py-1 bg-indigo-700 text-white rounded-lg text-[11px] font-semibold">
+                          <ShieldCheck className="h-3 w-3 inline mr-1" />Approve
+                        </button>
+                      )}
+                      {canDispatch && it.status === 'Approved for Condemnation' && (
+                        <button onClick={() => setShowDispatchModal(it)} className="px-2.5 py-1 bg-emerald-700 text-white rounded-lg text-[11px] font-semibold">
+                          <Truck className="h-3 w-3 inline mr-1" />Dispatch
+                        </button>
+                      )}
+                      <button onClick={() => openCertificate(it.id)} className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded-lg text-[11px] font-medium">
+                        <FileText className="h-3 w-3 inline mr-1" />Certificate
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* RECOMMEND MODAL */}
+      {showRecommendModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden border border-slate-200">
+            <div className="bg-navy-900 text-white p-4 flex justify-between items-center">
+              <h3 className="font-semibold text-sm">Recommend Equipment for E-Waste</h3>
+              <button onClick={() => setShowRecommendModal(false)}><X className="h-5 w-5" /></button>
+            </div>
+            <form onSubmit={handleRecommend} className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold mb-1">Select Equipment *</label>
+                <select required value={recAssetId} onChange={(e) => setRecAssetId(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl">
+                  <option value="">-- Choose Equipment --</option>
+                  {assets.map(a => <option key={a.id} value={a.id}>{a.asset_id} - {a.name}</option>)}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-semibold mb-1">Condition *</label>
+                  <select value={recCondition} onChange={(e) => setRecCondition(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl">
+                    <option value="Beyond Repair">Beyond Repair</option>
+                    <option value="Recommended for E-Waste">Recommended for E-Waste</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Est. Weight (kg)</label>
+                  <input type="number" step="0.5" min="0.5" value={recWeight} onChange={(e) => setRecWeight(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+              </div>
+              <textarea rows={2} required placeholder="Physical Damage / Inspection Details *" value={recDamage} onChange={(e) => setRecDamage(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              <textarea rows={2} required placeholder="Reason for Recommending E-Waste Disposal *" value={recReason} onChange={(e) => setRecReason(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setShowRecommendModal(false)} className="px-4 py-2 bg-slate-100 rounded-xl font-semibold">Cancel</button>
+                <button type="submit" className="px-4 py-2 bg-rose-600 text-white rounded-xl font-semibold">Submit Recommendation</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* STORE REVIEW MODAL */}
+      {showStoreModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden border border-slate-200">
+            <div className="bg-navy-900 text-white p-4 flex justify-between items-center">
+              <h3 className="font-semibold text-sm">Store In-charge Verification: {showStoreModal.batch_number}</h3>
+              <button onClick={() => setShowStoreModal(null)}><X className="h-5 w-5" /></button>
+            </div>
+            <form onSubmit={handleStoreReview} className="p-5 space-y-3 text-xs">
+              <select value={stDecision} onChange={(e) => setStDecision(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl font-semibold">
+                <option value="Forward to Principal">Accept & Forward to Principal for Approval</option>
+                <option value="Store Review">Keep in Store Review</option>
+                <option value="Request Info">Request More Details from Lab</option>
+                <option value="Reject">Reject E-Waste (Retain / Repair Equipment)</option>
+              </select>
+              <textarea rows={3} required placeholder="Store In-charge Review Notes *" value={stNotes} onChange={(e) => setStNotes(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setShowStoreModal(null)} className="px-4 py-2 bg-slate-100 rounded-xl font-semibold">Cancel</button>
+                <button type="submit" className="px-4 py-2 bg-blue-600 text-white rounded-xl font-semibold">Save Store Review</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* APPROVE MODAL */}
+      {showApproveModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden border border-slate-200">
+            <div className="bg-navy-900 text-white p-4 flex justify-between items-center">
+              <h3 className="font-semibold text-sm">Approve E-Waste Disposal: {showApproveModal.batch_number}</h3>
+              <button onClick={() => setShowApproveModal(null)}><X className="h-5 w-5" /></button>
+            </div>
+            <form onSubmit={handleApprove} className="p-5 space-y-3 text-xs">
+              <textarea rows={3} required value={apNotes} onChange={(e) => setApNotes(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setShowApproveModal(null)} className="px-4 py-2 bg-slate-100 rounded-xl font-semibold">Cancel</button>
+                <button type="submit" className="px-4 py-2 bg-indigo-700 text-white rounded-xl font-semibold">Confirm Approval</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* DISPATCH MODAL */}
+      {showDispatchModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden border border-slate-200">
+            <div className="bg-navy-900 text-white p-4 flex justify-between items-center">
+              <h3 className="font-semibold text-sm">Dispatch to Certified Recycler</h3>
+              <button onClick={() => setShowDispatchModal(null)}><X className="h-5 w-5" /></button>
+            </div>
+            <form onSubmit={handleDispatch} className="p-5 space-y-3 text-xs">
+              <input type="text" required placeholder="Recycler Name *" value={dpRecycler} onChange={(e) => setDpRecycler(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              <input type="text" required placeholder="License Number *" value={dpLicense} onChange={(e) => setDpLicense(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              <input type="text" required placeholder="Gate Pass Number *" value={dpGatePass} onChange={(e) => setDpGatePass(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              <input type="number" min="0" placeholder="Salvage Value (₹)" value={dpSalvage} onChange={(e) => setDpSalvage(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setShowDispatchModal(null)} className="px-4 py-2 bg-slate-100 rounded-xl font-semibold">Cancel</button>
+                <button type="submit" className="px-4 py-2 bg-emerald-700 text-white rounded-xl font-semibold">Record Dispatch</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* CERTIFICATE VIEWER */}
+      {certData && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden border border-slate-200">
+            <div className="bg-navy-900 text-white p-4 flex justify-between items-center">
+              <h3 className="font-semibold text-sm">E-Waste Condemnation Certificate</h3>
+              <button onClick={() => setCertData(null)}><X className="h-5 w-5" /></button>
+            </div>
+            <div className="p-5 space-y-2 text-xs">
+              <pre className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] overflow-x-auto whitespace-pre-wrap">
+                {JSON.stringify(certData, null, 2)}
+              </pre>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

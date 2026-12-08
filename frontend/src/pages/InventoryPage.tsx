@@ -41,6 +41,44 @@ interface Asset {
   serial_number?: string;
   manufacturer?: string;
   model?: string;
+  brand?: string;
+  technical_specs?: string;
+  quantity?: number;
+  condition?: string;
+  location_status?: string;
+  current_custodian?: string;
+  previous_location?: string;
+  last_movement_at?: string;
+  expected_return_date?: string;
+  po_or_invoice_number?: string;
+  total_purchase_cost?: number;
+  purchase_ref_number?: string;
+  installation_date?: string;
+  supplier_name?: string;
+  supplier_address?: string;
+  supplier_contact_person?: string;
+  supplier_phone?: string;
+  supplier_email?: string;
+  supplier_website?: string;
+  manufacturer_contact?: string;
+  service_centre_details?: string;
+  service_provider_contact?: string;
+  warranty_available?: boolean;
+  warranty_start_date?: string;
+  warranty_duration?: string;
+  warranty_terms?: string;
+  warranty_covered_parts?: string;
+  extended_warranty_info?: string;
+  warranty_status?: string;
+  remaining_warranty_days?: number;
+  warranty_expiring_soon?: boolean;
+  guarantee_available?: boolean;
+  guarantee_start_date?: string;
+  guarantee_end_date?: string;
+  guarantee_duration?: string;
+  guarantee_status?: string;
+  remaining_guarantee_days?: number;
+  guarantee_expiring_soon?: boolean;
   lab_id: number;
   lab_name?: string;
   location_in_lab?: string;
@@ -111,6 +149,9 @@ interface AssetDetail extends Asset {
   laboratory_name?: string;
   department_name?: string;
   history: AssetHistoryEvent[];
+  documents?: any[];
+  movements?: any[];
+  previous_repair_expenses?: number;
 }
 
 // Validated transitions mapping for UI
@@ -132,7 +173,15 @@ export const InventoryPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [warrantyFilter, setWarrantyFilter] = useState('');
+  const [guaranteeFilter, setGuaranteeFilter] = useState('');
   const [includeRetired, setIncludeRetired] = useState(false);
+
+  // Asset Master Document Upload State
+  const [docType, setDocType] = useState('Purchase Invoice');
+  const [docTitle, setDocTitle] = useState('');
+  const [docFile, setDocFile] = useState<File | null>(null);
+  const [docUploading, setDocUploading] = useState(false);
 
   // Pagination & Sorting
   const [page, setPage] = useState(1);
@@ -224,7 +273,7 @@ export const InventoryPage: React.FC = () => {
   useEffect(() => {
     loadSummary();
     loadInventory();
-  }, [selectedLab, statusFilter, categoryFilter, search, tab, page, pageSize, sortBy, sortOrder, includeRetired]);
+  }, [selectedLab, statusFilter, categoryFilter, warrantyFilter, guaranteeFilter, search, tab, page, pageSize, sortBy, sortOrder, includeRetired]);
 
   useEffect(() => {
     if (showTelemetryModal) {
@@ -327,6 +376,8 @@ export const InventoryPage: React.FC = () => {
         if (selectedLab) endpoint += `&lab_id=${selectedLab}`;
         if (statusFilter) endpoint += `&status=${encodeURIComponent(statusFilter)}`;
         if (categoryFilter) endpoint += `&category=${encodeURIComponent(categoryFilter)}`;
+        if (warrantyFilter) endpoint += `&warranty_status=${encodeURIComponent(warrantyFilter)}`;
+        if (guaranteeFilter) endpoint += `&guarantee_status=${encodeURIComponent(guaranteeFilter)}`;
         if (search) endpoint += `&search=${encodeURIComponent(search)}`;
         if (includeRetired) endpoint += `&include_retired=true`;
 
@@ -362,6 +413,29 @@ export const InventoryPage: React.FC = () => {
       alert(`Could not load asset details: ${err.message}`);
     } finally {
       setLoadingDetail(false);
+    }
+  };
+
+  const handleUploadAssetDoc = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedAssetDetail || !docFile || !docTitle.trim()) return;
+    setDocUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append('document_type', docType);
+      fd.append('title', docTitle.trim());
+      fd.append('file', docFile);
+      await apiRequest(`/inventory/assets/${selectedAssetDetail.id}/documents`, {
+        method: 'POST',
+        body: fd
+      });
+      setDocTitle('');
+      setDocFile(null);
+      await handleViewDetails(selectedAssetDetail.id);
+    } catch (err: any) {
+      alert(`Document upload failed: ${err.message}`);
+    } finally {
+      setDocUploading(false);
     }
   };
 
@@ -810,6 +884,40 @@ export const InventoryPage: React.FC = () => {
                 <span>Include Retired</span>
               </label>
             </div>
+
+            <div className="sm:col-span-3">
+              <select
+                value={warrantyFilter}
+                onChange={(e) => {
+                  setWarrantyFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-navy-600"
+              >
+                <option value="">All Warranty Statuses</option>
+                <option value="Active">Warranty: Active</option>
+                <option value="Expiring Soon">Warranty: Expiring Soon</option>
+                <option value="Expired">Warranty: Expired</option>
+                <option value="Not Recorded">Warranty: Not Recorded</option>
+              </select>
+            </div>
+
+            <div className="sm:col-span-3">
+              <select
+                value={guaranteeFilter}
+                onChange={(e) => {
+                  setGuaranteeFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-navy-600"
+              >
+                <option value="">All Guarantee Statuses</option>
+                <option value="Active">Guarantee: Active</option>
+                <option value="Expiring Soon">Guarantee: Expiring Soon</option>
+                <option value="Expired">Guarantee: Expired</option>
+                <option value="Not Recorded">Guarantee: Not Recorded</option>
+              </select>
+            </div>
           </div>
         )}
 
@@ -1159,6 +1267,107 @@ export const InventoryPage: React.FC = () => {
                     {selectedAssetDetail.purchase_cost != null ? `₹${selectedAssetDetail.purchase_cost.toLocaleString()}` : 'N/A'}
                   </span>
                 </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px]">Condition:</span>
+                  <span className="font-semibold text-slate-900">{selectedAssetDetail.condition || selectedAssetDetail.status}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px]">Location Status:</span>
+                  <span className="font-semibold text-cyan-700">{selectedAssetDetail.location_status || 'Assigned to Laboratory'}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px]">Previous Repair Expenses:</span>
+                  <span className="font-semibold text-rose-700">₹{(selectedAssetDetail.previous_repair_expenses || 0).toLocaleString()}</span>
+                </div>
+              </div>
+
+              {/* Separate Warranty & Guarantee Cards (Part 5) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-3 rounded-xl border border-blue-200 bg-blue-50 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-navy-900">Warranty Details</span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${selectedAssetDetail.warranty_status === 'Active' ? 'bg-emerald-100 text-emerald-800' : selectedAssetDetail.warranty_status === 'Expiring Soon' ? 'bg-amber-100 text-amber-800' : 'bg-slate-200 text-slate-700'}`}>
+                      {selectedAssetDetail.warranty_status || 'Not Recorded'}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-700">Duration: <strong>{selectedAssetDetail.warranty_duration || 'Not Recorded'}</strong></div>
+                  <div className="text-[11px] text-slate-700">Expiry: <strong>{selectedAssetDetail.warranty_expiry ? new Date(selectedAssetDetail.warranty_expiry).toLocaleDateString() : 'Not Recorded'}</strong></div>
+                  {selectedAssetDetail.remaining_warranty_days != null && (
+                    <div className="text-[11px] text-navy-800">Remaining: <strong>{selectedAssetDetail.remaining_warranty_days} days</strong></div>
+                  )}
+                  {selectedAssetDetail.warranty_terms && <div className="text-[10px] text-slate-600">{selectedAssetDetail.warranty_terms}</div>}
+                </div>
+
+                <div className="p-3 rounded-xl border border-cyan-200 bg-cyan-50 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-navy-900">Guarantee Details</span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${selectedAssetDetail.guarantee_status === 'Active' ? 'bg-emerald-100 text-emerald-800' : selectedAssetDetail.guarantee_status === 'Expiring Soon' ? 'bg-amber-100 text-amber-800' : 'bg-slate-200 text-slate-700'}`}>
+                      {selectedAssetDetail.guarantee_status || 'Not Recorded'}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-700">Duration: <strong>{selectedAssetDetail.guarantee_duration || 'Not Recorded'}</strong></div>
+                  <div className="text-[11px] text-slate-700">End Date: <strong>{selectedAssetDetail.guarantee_end_date ? new Date(selectedAssetDetail.guarantee_end_date).toLocaleDateString() : 'Not Recorded'}</strong></div>
+                  {selectedAssetDetail.remaining_guarantee_days != null && (
+                    <div className="text-[11px] text-navy-800">Remaining: <strong>{selectedAssetDetail.remaining_guarantee_days} days</strong></div>
+                  )}
+                </div>
+              </div>
+
+              {/* Supplier, Purchase & Service Centre Info */}
+              <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5">
+                <div className="font-bold text-slate-800">Purchase, Supplier & Service Centre Master Info</div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
+                  <div><span className="text-slate-500 block">Supplier Name:</span><strong>{selectedAssetDetail.supplier_name || 'Not Recorded'}</strong></div>
+                  <div><span className="text-slate-500 block">Contact Person:</span><strong>{selectedAssetDetail.supplier_contact_person || 'Not Recorded'}</strong></div>
+                  <div><span className="text-slate-500 block">Phone / Email:</span><strong>{selectedAssetDetail.supplier_phone || selectedAssetDetail.supplier_email || 'Not Recorded'}</strong></div>
+                  <div><span className="text-slate-500 block">PO / Invoice #:</span><strong>{selectedAssetDetail.po_or_invoice_number || 'Not Recorded'}</strong></div>
+                  <div><span className="text-slate-500 block">Custodian:</span><strong>{selectedAssetDetail.current_custodian || 'Lab Staff'}</strong></div>
+                  <div><span className="text-slate-500 block">Service Centre:</span><strong>{selectedAssetDetail.service_centre_details || 'Authorized Partner'}</strong></div>
+                </div>
+                {selectedAssetDetail.technical_specs && (
+                  <div className="text-[11px] text-slate-700 pt-1 border-t border-slate-200">
+                    <strong>Technical Specs:</strong> {selectedAssetDetail.technical_specs}
+                  </div>
+                )}
+              </div>
+
+              {/* Linked Documents & Uploads (Invoices, Warranty Certificates, Service Reports) */}
+              <div className="p-3.5 bg-white rounded-xl border border-slate-200 space-y-2.5">
+                <div className="font-bold text-slate-800 flex items-center justify-between">
+                  <span>Equipment Document Repository ({selectedAssetDetail.documents?.length || 0})</span>
+                </div>
+                {selectedAssetDetail.documents && selectedAssetDetail.documents.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {selectedAssetDetail.documents.map((doc: any) => (
+                      <div key={doc.id} className="flex items-center justify-between p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px]">
+                        <div>
+                          <span className="font-bold text-navy-900">{doc.title}</span>
+                          <span className="ml-2 px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-semibold">{doc.document_type}</span>
+                          <span className="text-slate-400 block text-[10px]">Uploaded by {doc.uploaded_by_name} • {new Date(doc.uploaded_at).toLocaleDateString()}</span>
+                        </div>
+                        <a href={doc.file_url} target="_blank" rel="noreferrer" className="text-blue-600 font-semibold hover:underline">View</a>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-slate-400 italic">No purchase/warranty documents uploaded yet.</div>
+                )}
+                {canEdit && (
+                  <form onSubmit={handleUploadAssetDoc} className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-2 border-t border-slate-100">
+                    <select value={docType} onChange={(e) => setDocType(e.target.value)} className="sm:col-span-3 px-2 py-1.5 border border-slate-300 rounded-lg text-[11px]">
+                      <option value="Purchase Invoice">Purchase Invoice</option>
+                      <option value="Warranty Certificate">Warranty Cert</option>
+                      <option value="Guarantee Certificate">Guarantee Cert</option>
+                      <option value="Supplier Quotation">Quotation</option>
+                      <option value="Service Report">Service Report</option>
+                    </select>
+                    <input type="text" required placeholder="Document Title *" value={docTitle} onChange={(e) => setDocTitle(e.target.value)} className="sm:col-span-4 px-2 py-1.5 border border-slate-300 rounded-lg text-[11px]" />
+                    <input type="file" required onChange={(e) => setDocFile(e.target.files?.[0] || null)} className="sm:col-span-3 text-[10px]" />
+                    <button type="submit" disabled={docUploading} className="sm:col-span-2 px-2 py-1.5 bg-navy-900 text-white rounded-lg text-[11px] font-semibold">
+                      {docUploading ? 'Saving...' : 'Upload'}
+                    </button>
+                  </form>
+                )}
               </div>
 
               {/* IoT Automated Health Telemetry Section */}

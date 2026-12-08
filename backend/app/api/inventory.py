@@ -1,21 +1,26 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Response, UploadFile, File, Form
 from sqlalchemy.orm import Session
 from sqlalchemy import desc, asc
 from typing import List, Optional
 import io
 import csv
 import math
+import os
+import shutil
+import uuid
 from datetime import datetime
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.permissions import get_current_user, require_roles, verify_lab_access
 from app.models.models import (
-    Asset, BulkInventory, InventoryHistory, Laboratory, User, UserRole, AssetStatus, FaultReport, FaultStatus, TransferRequest
+    Asset, BulkInventory, InventoryHistory, Laboratory, User, UserRole, AssetStatus,
+    FaultReport, FaultStatus, TransferRequest, RepairJob, EquipmentDocument, EquipmentMovement
 )
 from app.schemas.schemas import (
     AssetCreate, AssetUpdate, AssetStatusUpdate, AssetResponse, AssetDetailResponse,
     PaginatedAssetResponse, InventorySummaryResponse,
     BulkInventoryCreate, BulkInventoryAdjust, BulkInventoryResponse,
-    InventoryHistoryResponse
+    InventoryHistoryResponse, EquipmentDocumentResponse
 )
 from app.services.qr_service import generate_qr_base64
 from app.services.audit_service import log_audit
@@ -34,7 +39,27 @@ VALID_TRANSITIONS = {
     AssetStatus.RETIRED: [] # Immutable by default
 }
 
+def _compute_coverage(available: Optional[bool], end_date: Optional[datetime], label: str) -> dict:
+    if available is False:
+        return {"status": f"No {label}", "days": None, "expiring_soon": False}
+    if not end_date:
+        return {"status": "Not Recorded", "days": None, "expiring_soon": False}
+    now = datetime.utcnow()
+    delta_days = (end_date - now).days
+    if delta_days < 0:
+        return {"status": "Expired", "days": delta_days, "expiring_soon": False}
+    if delta_days <= 30:
+        return {"status": "Expiring Soon", "days": delta_days, "expiring_soon": True}
+    return {"status": "Active", "days": delta_days, "expiring_soon": False}
+
+
 def _asset_to_response_dict(asset: Asset) -> dict:
+    w_cov = _compute_coverage(asset.warranty_available, asset.warranty_expiry, "Warranty")
+    g_cov = _compute_coverage(asset.guarantee_available, asset.guarantee_end_date, "Guarantee")
+    default_condition = asset.condition or asset.status.value
+    default_location_status = asset.location_status or (
+        "Assigned to Laboratory" if asset.status != AssetStatus.RETIRED else "Retired / Disposed"
+    )
     return {
         "id": asset.id,
         "asset_id": asset.asset_id,
@@ -65,7 +90,49 @@ def _asset_to_response_dict(asset: Asset) -> dict:
             "last_heartbeat_at": asset.telemetry.last_heartbeat_at.isoformat() if asset.telemetry.last_heartbeat_at else None
         } if asset.telemetry else None,
         "created_at": asset.created_at,
-        "updated_at": asset.updated_at
+        "updated_at": asset.updated_at,
+
+        "brand": asset.brand,
+        "technical_specs": asset.technical_specs,
+        "quantity": asset.quantity if asset.quantity is not None else 1,
+        "condition": default_condition,
+        "location_status": default_location_status,
+        "current_custodian": asset.current_custodian,
+        "previous_location": asset.previous_location,
+        "last_movement_at": asset.last_movement_at,
+        "expected_return_date": asset.expected_return_date,
+
+        "po_or_invoice_number": asset.po_or_invoice_number,
+        "total_purchase_cost": asset.total_purchase_cost,
+        "purchase_ref_number": asset.purchase_ref_number,
+        "installation_date": asset.installation_date,
+        "supplier_name": asset.supplier_name,
+        "supplier_address": asset.supplier_address,
+        "supplier_contact_person": asset.supplier_contact_person,
+        "supplier_phone": asset.supplier_phone,
+        "supplier_email": asset.supplier_email,
+        "supplier_website": asset.supplier_website,
+        "manufacturer_contact": asset.manufacturer_contact,
+        "service_centre_details": asset.service_centre_details,
+        "service_provider_contact": asset.service_provider_contact,
+
+        "warranty_available": asset.warranty_available,
+        "warranty_start_date": asset.warranty_start_date,
+        "warranty_duration": asset.warranty_duration,
+        "warranty_terms": asset.warranty_terms,
+        "warranty_covered_parts": asset.warranty_covered_parts,
+        "extended_warranty_info": asset.extended_warranty_info,
+        "warranty_status": w_cov["status"],
+        "remaining_warranty_days": w_cov["days"],
+        "warranty_expiring_soon": w_cov["expiring_soon"],
+
+        "guarantee_available": asset.guarantee_available,
+        "guarantee_start_date": asset.guarantee_start_date,
+        "guarantee_end_date": asset.guarantee_end_date,
+        "guarantee_duration": asset.guarantee_duration,
+        "guarantee_status": g_cov["status"],
+        "remaining_guarantee_days": g_cov["days"],
+        "guarantee_expiring_soon": g_cov["expiring_soon"],
     }
 
 def _bulk_to_response_dict(b: BulkInventory) -> dict:
@@ -139,6 +206,12 @@ def get_assets(
     status: Optional[AssetStatus] = Query(None),
     category: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
+    supplier: Optional[str] = Query(None),
+    manufacturer: Optional[str] = Query(None),
+    condition: Optional[str] = Query(None),
+    location_status: Optional[str] = Query(None),
+    warranty_status: Optional[str] = Query(None),
+    guarantee_status: Optional[str] = Query(None),
     include_retired: bool = Query(False),
     page: int = Query(1, ge=1),
     page_size: int = Query(15, ge=1, le=100),
@@ -166,16 +239,25 @@ def get_assets(
         query = query.filter(Asset.status == status)
     if category:
         query = query.filter(Asset.category.ilike(f"%{category}%"))
+    if supplier:
+        query = query.filter(Asset.supplier_name.ilike(f"%{supplier.strip()}%"))
+    if manufacturer:
+        query = query.filter(Asset.manufacturer.ilike(f"%{manufacturer.strip()}%"))
+    if condition:
+        query = query.filter(Asset.condition.ilike(f"%{condition.strip()}%"))
+    if location_status:
+        query = query.filter(Asset.location_status.ilike(f"%{location_status.strip()}%"))
     if search:
         search_term = f"%{search.strip()}%"
         query = query.filter(
             (Asset.name.ilike(search_term)) |
             (Asset.asset_id.ilike(search_term)) |
             (Asset.serial_number.ilike(search_term)) |
-            (Asset.location_in_lab.ilike(search_term))
+            (Asset.location_in_lab.ilike(search_term)) |
+            (Asset.supplier_name.ilike(search_term)) |
+            (Asset.manufacturer.ilike(search_term)) |
+            (Asset.model.ilike(search_term))
         )
-
-    total = query.count()
 
     # Sorting
     sort_column = getattr(Asset, sort_by, Asset.created_at)
@@ -184,6 +266,29 @@ def get_assets(
     else:
         query = query.order_by(desc(sort_column))
 
+    if warranty_status or guarantee_status:
+        all_rows = query.all()
+        filtered = []
+        for a in all_rows:
+            d = _asset_to_response_dict(a)
+            if warranty_status and warranty_status.lower() not in d["warranty_status"].lower():
+                continue
+            if guarantee_status and guarantee_status.lower() not in d["guarantee_status"].lower():
+                continue
+            filtered.append(d)
+        total = len(filtered)
+        total_pages = max(1, math.ceil(total / page_size))
+        offset = (page - 1) * page_size
+        items = filtered[offset:offset + page_size]
+        return {
+            "items": items,
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": total_pages
+        }
+
+    total = query.count()
     total_pages = max(1, math.ceil(total / page_size))
     offset = (page - 1) * page_size
     records = query.offset(offset).limit(page_size).all()
@@ -241,14 +346,142 @@ def get_asset_details(
         FaultReport.status.notin_([FaultStatus.RESOLVED, FaultStatus.CLOSED])
     ).first()
 
+    docs = db.query(EquipmentDocument).filter(EquipmentDocument.asset_id == asset.id).order_by(desc(EquipmentDocument.uploaded_at)).all()
+    doc_list = [{
+        "id": d.id,
+        "asset_id": d.asset_id,
+        "document_type": d.document_type,
+        "title": d.title,
+        "file_url": d.file_url,
+        "notes": d.notes,
+        "uploaded_by_id": d.uploaded_by_id,
+        "uploaded_by_name": d.uploaded_by.full_name if d.uploaded_by else "System",
+        "uploaded_at": d.uploaded_at,
+    } for d in docs]
+
+    movements = db.query(EquipmentMovement).filter(EquipmentMovement.asset_id == asset.id).order_by(desc(EquipmentMovement.handover_at)).all()
+    movement_list = [{
+        "id": m.id,
+        "tracking_id": m.tracking_id,
+        "movement_type": m.movement_type,
+        "from_location": m.from_location,
+        "to_location": m.to_location,
+        "responsible_person": m.responsible_person or m.technician_name or m.service_centre_name,
+        "status": m.status,
+        "service_stage": m.service_stage,
+        "handover_at": m.handover_at.isoformat() if m.handover_at else None,
+        "expected_return_date": m.expected_return_date.isoformat() if m.expected_return_date else None,
+        "actual_return_at": m.actual_return_at.isoformat() if m.actual_return_at else None,
+        "actual_repair_cost": m.actual_repair_cost,
+        "return_confirmed": m.return_confirmed,
+    } for m in movements]
+
+    repair_jobs = db.query(RepairJob).join(FaultReport, RepairJob.fault_id == FaultReport.id).filter(FaultReport.asset_id == asset.id).all()
+    previous_repairs = sum((rj.repair_cost or 0.0) for rj in repair_jobs) + sum((m.actual_repair_cost or 0.0) for m in movements)
+
     base_dict = _asset_to_response_dict(asset)
     base_dict.update({
         "laboratory_name": asset.laboratory.name if asset.laboratory else f"Lab {asset.lab_id}",
         "department_name": asset.laboratory.department.name if (asset.laboratory and asset.laboratory.department) else "AI & DS",
         "history": history_list,
-        "active_fault": active_fault
+        "active_fault": active_fault,
+        "documents": doc_list,
+        "movements": movement_list,
+        "previous_repair_expenses": round(float(previous_repairs), 2),
     })
     return base_dict
+
+EXTENDED_ASSET_FIELDS = (
+    "brand", "technical_specs", "quantity", "condition", "location_status", "current_custodian",
+    "po_or_invoice_number", "total_purchase_cost", "purchase_ref_number", "installation_date",
+    "supplier_name", "supplier_address", "supplier_contact_person", "supplier_phone",
+    "supplier_email", "supplier_website", "manufacturer_contact", "service_centre_details",
+    "service_provider_contact", "warranty_available", "warranty_start_date", "warranty_duration",
+    "warranty_terms", "warranty_covered_parts", "extended_warranty_info",
+    "guarantee_available", "guarantee_start_date", "guarantee_end_date", "guarantee_duration",
+)
+
+
+def _apply_extended_asset_fields(asset: Asset, payload) -> None:
+    for field in EXTENDED_ASSET_FIELDS:
+        val = getattr(payload, field, None)
+        if val is not None:
+            setattr(asset, field, val.strip() if isinstance(val, str) else val)
+
+
+@router.get("/assets/{asset_id}/documents", response_model=List[EquipmentDocumentResponse])
+def list_asset_documents(
+    asset_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    asset = db.query(Asset).filter(Asset.id == asset_id).first()
+    if not asset:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    if not verify_lab_access(current_user, asset.lab_id, db):
+        raise HTTPException(status_code=403, detail="Not authorized for this laboratory")
+    docs = db.query(EquipmentDocument).filter(EquipmentDocument.asset_id == asset.id).order_by(desc(EquipmentDocument.uploaded_at)).all()
+    return [{
+        "id": d.id,
+        "asset_id": d.asset_id,
+        "document_type": d.document_type,
+        "title": d.title,
+        "file_url": d.file_url,
+        "notes": d.notes,
+        "uploaded_by_id": d.uploaded_by_id,
+        "uploaded_by_name": d.uploaded_by.full_name if d.uploaded_by else "System",
+        "uploaded_at": d.uploaded_at,
+    } for d in docs]
+
+
+@router.post("/assets/{asset_id}/documents", response_model=EquipmentDocumentResponse)
+def upload_asset_document(
+    asset_id: int,
+    document_type: str = Form(...),
+    title: str = Form(...),
+    notes: Optional[str] = Form(None),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles([UserRole.SERVER, UserRole.ADMIN, UserRole.LAB_INSTRUCTOR, UserRole.TECHNICIAN]))
+):
+    asset = db.query(Asset).filter(Asset.id == asset_id).first()
+    if not asset:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    if not verify_lab_access(current_user, asset.lab_id, db):
+        raise HTTPException(status_code=403, detail="Not authorized for this laboratory")
+
+    docs_dir = os.path.join(settings.UPLOAD_DIR, "equipment_docs")
+    os.makedirs(docs_dir, exist_ok=True)
+    ext = os.path.splitext(file.filename or "")[1] or ".pdf"
+    safe_name = f"asset_{asset.id}_{uuid.uuid4().hex[:10]}{ext}"
+    dest_path = os.path.join(docs_dir, safe_name)
+    with open(dest_path, "wb") as f_out:
+        shutil.copyfileobj(file.file, f_out)
+
+    file_url = f"/uploads/equipment_docs/{safe_name}"
+    doc = EquipmentDocument(
+        asset_id=asset.id,
+        document_type=document_type.strip(),
+        title=title.strip(),
+        file_url=file_url,
+        notes=notes.strip() if notes else None,
+        uploaded_by_id=current_user.id,
+    )
+    db.add(doc)
+    db.commit()
+    db.refresh(doc)
+    log_audit(db, "UPLOAD_EQUIPMENT_DOC", "Asset", str(asset.id), current_user, f"Uploaded {document_type}: {title}")
+    return {
+        "id": doc.id,
+        "asset_id": doc.asset_id,
+        "document_type": doc.document_type,
+        "title": doc.title,
+        "file_url": doc.file_url,
+        "notes": doc.notes,
+        "uploaded_by_id": doc.uploaded_by_id,
+        "uploaded_by_name": current_user.full_name,
+        "uploaded_at": doc.uploaded_at,
+    }
 
 @router.post("/assets", response_model=AssetResponse)
 def create_asset(
@@ -288,6 +521,11 @@ def create_asset(
         qr_code=qr_token,
         is_active=True
     )
+    _apply_extended_asset_fields(new_asset, payload)
+    if not new_asset.condition:
+        new_asset.condition = new_asset.status.value
+    if not new_asset.location_status:
+        new_asset.location_status = "Assigned to Laboratory"
     db.add(new_asset)
     db.commit()
     db.refresh(new_asset)
@@ -349,6 +587,7 @@ def update_asset(
         asset.purchase_cost = payload.purchase_cost
     if payload.warranty_expiry is not None:
         asset.warranty_expiry = payload.warranty_expiry
+    _apply_extended_asset_fields(asset, payload)
 
     db.commit()
     db.refresh(asset)

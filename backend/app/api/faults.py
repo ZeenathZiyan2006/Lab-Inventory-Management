@@ -17,7 +17,7 @@ from app.models.models import (
     FaultStatus, FaultPriority, AssetStatus
 )
 from app.schemas.schemas import (
-    FaultReportCreate, FaultReportResponse, RepairJobAssign, RepairJobUpdate,
+    FaultReportCreate, FaultReportResponse, FaultWarrantyRepairUpdate, RepairJobAssign, RepairJobUpdate,
     RepairJobVerify, RepairJobResponse, FaultRejectRequest, FaultReopenRequest,
     TechnicianSummaryResponse, RepairPartItemResponse, FaultStatusHistoryResponse
 )
@@ -117,6 +117,31 @@ def _format_fault_response(fault: FaultReport) -> dict:
         "ai_suggested_priority": fault.ai_suggested_priority,
         "ai_confidence": fault.ai_confidence,
         "status": fault.status,
+        "condition_reported": fault.condition_reported,
+        "warranty_verified": fault.warranty_verified or False,
+        "warranty_covered": fault.warranty_covered,
+        "warranty_verification_notes": fault.warranty_verification_notes,
+        "service_provider_name": fault.service_provider_name,
+        "service_provider_contact": fault.service_provider_contact,
+        "repair_quotation_ref": fault.repair_quotation_ref,
+        "estimated_repair_cost": fault.estimated_repair_cost,
+        "estimated_repair_days": fault.estimated_repair_days,
+        "repair_workflow_stage": fault.repair_workflow_stage or fault.status.value,
+        "repair_warranty_info": fault.repair_warranty_info,
+        "service_report_url": fault.service_report_url,
+        "asset_purchase_info": {
+            "purchase_date": fault.asset.purchase_date.strftime("%Y-%m-%d") if fault.asset and fault.asset.purchase_date else None,
+            "purchase_cost": fault.asset.purchase_cost if fault.asset else None,
+            "supplier_name": fault.asset.supplier_name if fault.asset else None,
+            "supplier_phone": fault.asset.supplier_phone if fault.asset else None,
+            "warranty_available": fault.asset.warranty_available if fault.asset else None,
+            "warranty_expiry": fault.asset.warranty_expiry.strftime("%Y-%m-%d") if fault.asset and fault.asset.warranty_expiry else None,
+            "warranty_status": "Expired" if (fault.asset and fault.asset.warranty_expiry and fault.asset.warranty_expiry < datetime.utcnow()) else ("Active" if (fault.asset and fault.asset.warranty_expiry) else "Not Recorded"),
+            "guarantee_available": fault.asset.guarantee_available if fault.asset else None,
+            "guarantee_end_date": fault.asset.guarantee_end_date.strftime("%Y-%m-%d") if fault.asset and fault.asset.guarantee_end_date else None,
+            "guarantee_status": "Expired" if (fault.asset and fault.asset.guarantee_end_date and fault.asset.guarantee_end_date < datetime.utcnow()) else ("Active" if (fault.asset and fault.asset.guarantee_end_date) else "Not Recorded"),
+            "service_centre_details": fault.asset.service_centre_details if fault.asset else None,
+        } if fault.asset else None,
         "created_at": fault.created_at,
         "updated_at": fault.updated_at,
         "repair_job": _format_repair_job(fault.repair_job),
@@ -267,8 +292,13 @@ def get_fault_report(
 def report_fault(
     payload: FaultReportCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL]))
+    current_user: User = Depends(get_current_user)
 ):
+    if current_user.role not in [UserRole.LAB_INSTRUCTOR, UserRole.SERVER]:
+        raise HTTPException(
+            status_code=403,
+            detail="Only Lab Instructor and Server (Store In-charge) are authorized to report equipment faults."
+        )
     if not verify_lab_access(current_user, payload.lab_id, db):
         raise HTTPException(status_code=403, detail="Access denied: You are not authorized for this laboratory")
 
@@ -311,15 +341,21 @@ def report_fault(
         ai_suggested_category=ai_result["category"],
         ai_suggested_priority=ai_result["suggested_priority"].value,
         ai_confidence=ai_result["confidence"],
-        status=FaultStatus.REPORTED
+        status=FaultStatus.REPORTED,
+        condition_reported=payload.condition_reported or "Not Working",
+        repair_workflow_stage="Reported"
     )
     db.add(fault)
 
-    # Sync Asset status
+    # Sync Asset status & condition
     if payload.asset_id:
         asset = db.query(Asset).filter(Asset.id == payload.asset_id).first()
         if asset:
             asset.status = AssetStatus.FAULT_REPORTED
+            if payload.condition_reported:
+                asset.condition = payload.condition_reported
+            elif not asset.condition:
+                asset.condition = "Not Working"
 
     db.commit()
     db.refresh(fault)
@@ -334,15 +370,16 @@ def report_fault(
     )
     db.commit()
 
-    # Dispatch alerts
+    # Dispatch alerts to Technician, Store In-charge (Server), and HOD
     notification_title = f"{'⚠️ CRITICAL SAFETY HAZARD' if fault.is_safety_hazard else 'New Fault Reported'}: {fault.report_number}"
-    create_notification(
-        db,
-        title=notification_title,
-        message=f"{fault.title} reported in Lab {fault.lab_id} (Priority: {fault.priority.value}).",
-        role=UserRole.TECHNICIAN,
-        link="/faults"
-    )
+    for target_role in [UserRole.TECHNICIAN, UserRole.SERVER, UserRole.HOD]:
+        create_notification(
+            db,
+            title=notification_title,
+            message=f"{fault.title} ({fault.condition_reported or 'Not Working'}) reported in Lab {fault.lab_id} by {current_user.full_name} (Priority: {fault.priority.value}).",
+            role=target_role,
+            link="/faults"
+        )
 
     log_audit(db, "REPORT_FAULT", "FaultReport", str(fault.id), current_user, f"Reported fault {fault.report_number}. Safety hazard: {fault.is_safety_hazard}")
     return _format_fault_response(fault)
@@ -810,6 +847,64 @@ def recommend_replacement(
     log_audit(db, "RECOMMEND_REPLACEMENT", "RepairJob", str(repair.id), current_user, f"Recommended replacement for {fault.report_number}")
     return _format_fault_response(fault)
 
+# --- Store In-charge Warranty Verification & Service Provider Repair Update (Part 7) ---
+@router.put("/{fault_id}/warranty-repair-update", response_model=FaultReportResponse)
+def update_warranty_repair_workflow(
+    fault_id: int,
+    payload: FaultWarrantyRepairUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    if current_user.role != UserRole.SERVER:
+        raise HTTPException(status_code=403, detail="Only Store In-charge (Server) can manage warranty & service provider repair stages.")
+    fault = db.query(FaultReport).filter(FaultReport.id == fault_id).first()
+    if not fault:
+        raise HTTPException(status_code=404, detail="Fault report not found")
+
+    if payload.warranty_verified is not None:
+        fault.warranty_verified = payload.warranty_verified
+    if payload.warranty_covered is not None:
+        fault.warranty_covered = payload.warranty_covered
+    if payload.warranty_verification_notes is not None:
+        fault.warranty_verification_notes = payload.warranty_verification_notes.strip()
+    if payload.service_provider_name is not None:
+        fault.service_provider_name = payload.service_provider_name.strip()
+    if payload.service_provider_contact is not None:
+        fault.service_provider_contact = payload.service_provider_contact.strip()
+    if payload.repair_quotation_ref is not None:
+        fault.repair_quotation_ref = payload.repair_quotation_ref.strip()
+    if payload.estimated_repair_cost is not None:
+        fault.estimated_repair_cost = payload.estimated_repair_cost
+    if payload.estimated_repair_days is not None:
+        fault.estimated_repair_days = payload.estimated_repair_days
+    if payload.repair_workflow_stage is not None:
+        fault.repair_workflow_stage = payload.repair_workflow_stage
+    if payload.repair_warranty_info is not None:
+        fault.repair_warranty_info = payload.repair_warranty_info.strip()
+    if payload.service_report_url is not None:
+        fault.service_report_url = payload.service_report_url.strip()
+
+    _log_status_transition(
+        db, fault, current_user,
+        action=f"Store Warranty/Service Update: {fault.repair_workflow_stage or 'Reviewed'}",
+        prev_status=fault.status.value,
+        new_status=fault.status.value,
+        reason=payload.warranty_verification_notes or f"Stage updated to {fault.repair_workflow_stage}"
+    )
+    db.commit()
+    db.refresh(fault)
+
+    create_notification(
+        db,
+        title=f"Repair & Warranty Update ({fault.report_number})",
+        message=f"Store In-charge updated {fault.title} -> Stage: {fault.repair_workflow_stage}.",
+        user_id=fault.reported_by_id,
+        link="/faults"
+    )
+    log_audit(db, "WARRANTY_REPAIR_UPDATE", "FaultReport", str(fault.id), current_user, f"Stage: {fault.repair_workflow_stage}")
+    return _format_fault_response(fault)
+
+
 # --- Secure File Upload for Photos / Attachments ---
 @router.post("/upload-attachment")
 async def upload_fault_attachment(
@@ -817,6 +912,8 @@ async def upload_fault_attachment(
     current_user: User = Depends(get_current_user)
 ):
     """Safely validates and stores an uploaded fault photo or PDF report."""
+    if current_user.role not in [UserRole.LAB_INSTRUCTOR, UserRole.SERVER]:
+        raise HTTPException(status_code=403, detail="Only Lab Instructor and Server can upload fault attachments.")
     filename = file.filename or "attachment"
     ext = os.path.splitext(filename)[1].lower()
 

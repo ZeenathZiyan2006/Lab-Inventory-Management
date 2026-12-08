@@ -71,6 +71,7 @@ export interface LabExchangeItem {
   our_hod_id?: number;
   our_hod_name?: string;
   purpose?: string;
+  origin_scope?: string;
 
   equipment_name: string;
   quantity: number;
@@ -164,6 +165,8 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
   const [extReason, setExtReason] = useState('');
   const [extDate, setExtDate] = useState('');
   const [extMessage, setExtMessage] = useState('');
+  const [extOriginScope, setExtOriginScope] = useState<'External Institution' | 'Other Dept Within College'>('External Institution');
+  const [extRequirePrincipal, setExtRequirePrincipal] = useState<boolean>(true);
 
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -290,9 +293,12 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
           reason: extReason.trim(),
           required_date: extDate,
           additional_message: extMessage.trim() || undefined,
+          origin_scope: extOriginScope,
+          requires_principal_approval: extRequirePrincipal,
         }),
       });
       setShowExternalModal(false);
+      setExtRequirePrincipal(true);
       setExtInstitution('');
       setExtDeptLab('');
       setExtEquipment('');
@@ -424,7 +430,7 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
             </button>
           )}
 
-          {(isExternalHod || isController) && (
+          {(isExternalHod || isHod || isController) && (
             <button
               onClick={() => {
                 setFormError(null);
@@ -436,7 +442,7 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
               className="flex items-center space-x-1.5 bg-teal-700 hover:bg-teal-800 text-white px-4 py-2 rounded-xl text-xs font-semibold transition shadow-md"
             >
               <Globe className="h-4 w-4" />
-              <span>New External Lab Exchange</span>
+              <span>New External / Other-Dept Exchange</span>
             </button>
           )}
         </div>
@@ -646,6 +652,8 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
                       <div><span className="text-slate-500">Contact Info:</span> <strong>{selectedExchange.external_contact_info}</strong></div>
                       <div><span className="text-slate-500">Our Reviewing HOD:</span> <strong>{selectedExchange.our_hod_name || 'Assigned HOD'}</strong></div>
                       <div><span className="text-slate-500">Required Date:</span> <strong>{selectedExchange.required_date}</strong></div>
+                      <div><span className="text-slate-500">Origin Scope:</span> <strong>{selectedExchange.origin_scope || 'External Institution'}</strong></div>
+                      <div><span className="text-slate-500">Principal Permission:</span> <strong>{selectedExchange.requires_principal_approval ? 'Yes (Required)' : 'No (Direct HOD to Instructor)'}</strong></div>
                       {selectedExchange.purpose && (
                         <div className="sm:col-span-2"><span className="text-slate-500">Purpose:</span> <strong>{selectedExchange.purpose}</strong></div>
                       )}
@@ -719,6 +727,46 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
                     />
 
                     <div className="flex flex-wrap gap-2 items-center">
+                      {/* HOD Option Toggle: Should take permission from Principal? (Yes / No) */}
+                      {(isHod || isController) &&
+                        !selectedExchange.assigned_instructor_id &&
+                        !selectedExchange.forwarded_to_principal_at && (
+                          <div className="w-full flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                            <span className="font-semibold text-slate-700">
+                              Take permission from Principal?
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => runAction(`/exchanges/${selectedExchange.id}/principal-permission-choice`, { requires_principal_approval: false, notes: 'HOD selected No Principal permission required (direct to Lab Instructor).' }, 'Updated: Direct HOD-to-Instructor enabled without Principal wait.')}
+                                className={`px-3 py-1 rounded-lg font-bold border transition ${!selectedExchange.requires_principal_approval ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'}`}
+                              >
+                                No (Send Direct to Lab Instructor)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => runAction(`/exchanges/${selectedExchange.id}/principal-permission-choice`, { requires_principal_approval: true, notes: 'HOD selected Yes: Principal permission required before Lab Instructor.' }, 'Updated: Principal permission required (Yes).')}
+                                className={`px-3 py-1 rounded-lg font-bold border transition ${selectedExchange.requires_principal_approval ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'}`}
+                              >
+                                Yes (Require Principal Permission)
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                      {/* Waiting State Notice if Principal Permission is Required (Yes) & Pending */}
+                      {(isHod || isController) &&
+                        !selectedExchange.assigned_instructor_id &&
+                        selectedExchange.requires_principal_approval &&
+                        selectedExchange.status !== 'Approved by Principal' && (
+                          <div className="w-full p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center space-x-2">
+                            <Clock className="h-4 w-4 text-amber-600 shrink-0" />
+                            <span>
+                              <strong>Waiting for Principal Approval:</strong> Forwarding to Lab Instructor on this page is locked until the Principal approves (or change selection to "No" above).
+                            </span>
+                          </div>
+                        )}
+
                       {/* INTERNAL: Receiving HOD Response */}
                       {selectedExchange.exchange_type === 'INTERNAL' &&
                         (isController || (isHod && selectedExchange.receiving_hod_id === user?.id)) &&
@@ -810,12 +858,10 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
                           </>
                         )}
 
-                      {/* HOD: Forward to Concerned Lab Instructor */}
+                      {/* HOD: Forward to Concerned Lab Instructor (Unlocked when Principal approves OR when Principal permission is No) */}
                       {(isHod || isController) &&
                         !selectedExchange.assigned_instructor_id &&
-                        ((selectedExchange.exchange_type === 'EXTERNAL' && selectedExchange.status === 'Approved by Principal') ||
-                          (selectedExchange.exchange_type === 'INTERNAL' &&
-                            (!selectedExchange.requires_principal_approval || selectedExchange.status === 'Approved by Principal'))) && (
+                        (!selectedExchange.requires_principal_approval || selectedExchange.status === 'Approved by Principal') && (
                           <div className="w-full flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
                             <select
                               value={selectedInstructorId}
@@ -1067,10 +1113,19 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
                 <textarea rows={2} value={intMessage} onChange={(e) => setIntMessage(e.target.value)} placeholder="Any setup instructions or notes for receiving HOD..." className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
               </div>
 
-              <label className="flex items-center space-x-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200 cursor-pointer">
-                <input type="checkbox" checked={intRequirePrincipal} onChange={(e) => setIntRequirePrincipal(e.target.checked)} className="rounded text-navy-700" />
-                <span>Require Principal approval (leave unchecked for direct HOD-to-Instructor internal exchange)</span>
-              </label>
+              <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2">
+                <span className="block font-bold text-slate-700">Should take permission from Principal? *</span>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className={`flex items-center justify-center p-2 rounded-xl border font-semibold cursor-pointer ${!intRequirePrincipal ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-700 border-slate-300'}`}>
+                    <input type="radio" name="intPrincipalPerm" checked={!intRequirePrincipal} onChange={() => setIntRequirePrincipal(false)} className="sr-only" />
+                    <span>No (Direct to Lab Instructor)</span>
+                  </label>
+                  <label className={`flex items-center justify-center p-2 rounded-xl border font-semibold cursor-pointer ${intRequirePrincipal ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-300'}`}>
+                    <input type="radio" name="intPrincipalPerm" checked={intRequirePrincipal} onChange={() => setIntRequirePrincipal(true)} className="sr-only" />
+                    <span>Yes (Require Principal Approval)</span>
+                  </label>
+                </div>
+              </div>
 
               <div className="pt-2 flex justify-end space-x-2">
                 <button type="button" onClick={() => setShowInternalModal(false)} className="px-4 py-2 bg-slate-100 hover:bg-slate-200 rounded-xl font-semibold text-slate-700">Cancel</button>
@@ -1155,6 +1210,28 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Additional Message</label>
                 <textarea rows={2} value={extMessage} onChange={(e) => setExtMessage(e.target.value)} placeholder="Message for our HOD..." className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Request Origin Scope *</label>
+                <select value={extOriginScope} onChange={(e) => setExtOriginScope(e.target.value as any)} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white">
+                  <option value="External Institution">External Institution / Outside College</option>
+                  <option value="Other Dept Within College">Other Dept / Lab Within College</option>
+                </select>
+              </div>
+
+              <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2">
+                <span className="block font-bold text-slate-700">Should take permission from Principal? *</span>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className={`flex items-center justify-center p-2 rounded-xl border font-semibold cursor-pointer ${!extRequirePrincipal ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-700 border-slate-300'}`}>
+                    <input type="radio" name="extPrincipalPerm" checked={!extRequirePrincipal} onChange={() => setExtRequirePrincipal(false)} className="sr-only" />
+                    <span>No (Direct to Lab Instructor)</span>
+                  </label>
+                  <label className={`flex items-center justify-center p-2 rounded-xl border font-semibold cursor-pointer ${extRequirePrincipal ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-300'}`}>
+                    <input type="radio" name="extPrincipalPerm" checked={extRequirePrincipal} onChange={() => setExtRequirePrincipal(true)} className="sr-only" />
+                    <span>Yes (Wait for Principal Approval)</span>
+                  </label>
+                </div>
               </div>
 
               <div className="pt-2 flex justify-end space-x-2">

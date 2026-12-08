@@ -6,6 +6,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from app.core.config import settings
 from app.core.database import engine, Base
+from app.core.migrations import run_safe_migrations
 from app.seed.demo_data import seed_database, ensure_exchange_accounts
 import logging
 
@@ -25,6 +26,7 @@ from app.api.audit import router as audit_router
 from app.api.telemetry import router as telemetry_router
 from app.api.ewaste import router as ewaste_router
 from app.api.exchanges import router as exchanges_router
+from app.api.lifecycle import router as lifecycle_router
 
 logger = logging.getLogger("uvicorn")
 
@@ -33,6 +35,7 @@ async def lifespan(app: FastAPI):
     # Startup: ensure tables and seed demo data
     logger.info("Initializing database tables...")
     Base.metadata.create_all(bind=engine)
+    run_safe_migrations(engine)
     try:
         seed_database(reset=False)
         ensure_exchange_accounts()
@@ -89,6 +92,7 @@ app.include_router(audit_router, prefix="/api")
 app.include_router(telemetry_router, prefix="/api")
 app.include_router(ewaste_router, prefix="/api")
 app.include_router(exchanges_router, prefix="/api")
+app.include_router(lifecycle_router, prefix="/api")
 
 @app.get("/api/health", tags=["Health"])
 def health_check():

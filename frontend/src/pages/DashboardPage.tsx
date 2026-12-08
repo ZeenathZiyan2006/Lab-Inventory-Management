@@ -242,16 +242,18 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate, onOpen
                 <span>QR Scanner</span>
               </button>
 
-              <button
-                onClick={() => {
-                  triggerSelectionGreeting('Opening Fault Desk!');
-                  onNavigate('faults');
-                }}
-                className="flex items-center space-x-1.5 px-3.5 py-1.5 rounded-2xl bg-[#280A22]/90 hover:bg-[#3D0E34] text-pink-300 text-xs font-bold border border-pink-400 shadow-[0_0_12px_rgba(236,72,153,0.35)] transition active:scale-95"
-              >
-                <Wrench className="h-4 w-4 text-pink-300 drop-shadow-[0_0_4px_#EC4899]" />
-                <span>Report Fault</span>
-              </button>
+              {(user?.role === 'LAB_INSTRUCTOR' || user?.role === 'SERVER') && (
+                <button
+                  onClick={() => {
+                    triggerSelectionGreeting('Opening Fault Desk!');
+                    onNavigate('faults');
+                  }}
+                  className="flex items-center space-x-1.5 px-3.5 py-1.5 rounded-2xl bg-[#280A22]/90 hover:bg-[#3D0E34] text-pink-300 text-xs font-bold border border-pink-400 shadow-[0_0_12px_rgba(236,72,153,0.35)] transition active:scale-95"
+                >
+                  <Wrench className="h-4 w-4 text-pink-300 drop-shadow-[0_0_4px_#EC4899]" />
+                  <span>Report Fault</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -586,33 +588,35 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate, onOpen
               </div>
             </button>
 
-            {/* Option 3: Report Fault (Electric Purple Glass) */}
-            <button
-              onClick={() => {
-                triggerSelectionGreeting('Reporting Fault!');
-                onNavigate('faults');
-              }}
-              className="relative p-2.5 sm:p-3 rounded-xl sm:rounded-2xl bg-gradient-to-b from-[#240c3d]/90 via-[#170629]/95 to-[#0c0317] border border-purple-400 shadow-[0_0_12px_rgba(168,85,247,0.25),inset_0_0_12px_rgba(168,85,247,0.08)] text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_0_20px_rgba(168,85,247,0.45)] group flex flex-col justify-between min-h-[88px] sm:min-h-[92px]"
-            >
-              {/* Circular Outlined Icon Badge */}
-              <div className="w-8 h-8 rounded-full border border-purple-400 p-[1.5px] flex items-center justify-center shadow-[0_0_8px_#A855F7] bg-purple-950/50">
-                <div className="w-full h-full rounded-full border border-purple-300/60 flex items-center justify-center text-purple-300">
-                  <Wrench className="h-4 w-4 drop-shadow-[0_0_4px_#A855F7]" />
+            {/* Option 3: Report Fault (Only Lab Instructor & Server) */}
+            {(user?.role === 'LAB_INSTRUCTOR' || user?.role === 'SERVER') && (
+              <button
+                onClick={() => {
+                  triggerSelectionGreeting('Reporting Fault!');
+                  onNavigate('faults');
+                }}
+                className="relative p-2.5 sm:p-3 rounded-xl sm:rounded-2xl bg-gradient-to-b from-[#240c3d]/90 via-[#170629]/95 to-[#0c0317] border border-purple-400 shadow-[0_0_12px_rgba(168,85,247,0.25),inset_0_0_12px_rgba(168,85,247,0.08)] text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_0_20px_rgba(168,85,247,0.45)] group flex flex-col justify-between min-h-[88px] sm:min-h-[92px]"
+              >
+                {/* Circular Outlined Icon Badge */}
+                <div className="w-8 h-8 rounded-full border border-purple-400 p-[1.5px] flex items-center justify-center shadow-[0_0_8px_#A855F7] bg-purple-950/50">
+                  <div className="w-full h-full rounded-full border border-purple-300/60 flex items-center justify-center text-purple-300">
+                    <Wrench className="h-4 w-4 drop-shadow-[0_0_4px_#A855F7]" />
+                  </div>
                 </div>
-              </div>
 
-              <div className="mt-2 w-full">
-                <div className="text-xs sm:text-[13px] font-bold text-white group-hover:text-purple-200 transition-colors whitespace-nowrap">
-                  Report Fault
+                <div className="mt-2 w-full">
+                  <div className="text-xs sm:text-[13px] font-bold text-white group-hover:text-purple-200 transition-colors whitespace-nowrap">
+                    Report Fault
+                  </div>
+                  <div className="flex items-center justify-between mt-0.5 w-full">
+                    <span className="text-[10px] sm:text-[11px] text-purple-200/70 font-medium whitespace-nowrap">
+                      Trigger AI diagnosis
+                    </span>
+                    <ChevronRight className="h-3.5 w-3.5 text-purple-400 group-hover:translate-x-1 transition-transform flex-shrink-0 ml-1" />
+                  </div>
                 </div>
-                <div className="flex items-center justify-between mt-0.5 w-full">
-                  <span className="text-[10px] sm:text-[11px] text-purple-200/70 font-medium whitespace-nowrap">
-                    Trigger AI diagnosis
-                  </span>
-                  <ChevronRight className="h-3.5 w-3.5 text-purple-400 group-hover:translate-x-1 transition-transform flex-shrink-0 ml-1" />
-                </div>
-              </div>
-            </button>
+              </button>
+            )}
 
             {/* Option 4: Transfer Request (Electric Magenta Glass) */}
             <button

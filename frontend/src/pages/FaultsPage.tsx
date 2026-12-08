@@ -40,6 +40,15 @@ export const FAULT_CATEGORIES = [
 
 export const FAULT_PRIORITIES = ['Low', 'Medium', 'High', 'Critical'];
 
+export const CONDITION_OPTIONS = [
+  'Working',
+  'Not Working',
+  'Repair Required',
+  'Under Maintenance',
+  'Beyond Repair',
+  'Recommended for E-Waste'
+];
+
 export const FAULT_STATUSES = [
   'Reported',
   'Reviewed',
@@ -126,6 +135,28 @@ interface FaultReport {
   ai_suggested_category?: string;
   ai_suggested_priority?: string;
   ai_confidence?: number;
+  condition_reported?: string;
+  warranty_verified?: boolean;
+  warranty_covered?: boolean;
+  warranty_verification_notes?: string;
+  service_provider_name?: string;
+  service_provider_contact?: string;
+  repair_quotation_ref?: string;
+  estimated_repair_cost?: number;
+  estimated_repair_days?: number;
+  repair_workflow_stage?: string;
+  repair_warranty_info?: string;
+  service_report_url?: string;
+  asset_purchase_info?: {
+    purchase_date?: string;
+    purchase_cost?: number;
+    supplier_name?: string;
+    supplier_phone?: string;
+    warranty_status?: string;
+    warranty_expiry?: string;
+    guarantee_status?: string;
+    service_centre_details?: string;
+  };
   created_at: string;
   repair_job?: RepairJob;
   status_history?: FaultStatusHistory[];
@@ -201,12 +232,24 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
   const [reportDescription, setReportDescription] = useState('');
   const [reportSafetyHazard, setReportSafetyHazard] = useState(false);
   const [reportSafetyWarning, setReportSafetyWarning] = useState('');
+  const [reportCondition, setReportCondition] = useState('Not Working');
   const [reportAttachment, setReportAttachment] = useState<File | null>(null);
   const [uploadedAttachmentUrl, setUploadedAttachmentUrl] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isClassifying, setIsClassifying] = useState(false);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
   const [reportError, setReportError] = useState<string | null>(null);
+
+  // --- Store Warranty & Service Provider Repair Modal State ---
+  const [showWarrantyModal, setShowWarrantyModal] = useState<FaultReport | null>(null);
+  const [warCovered, setWarCovered] = useState<boolean>(false);
+  const [warMode, setWarMode] = useState('In-House');
+  const [warClaimStatus, setWarClaimStatus] = useState('Warranty Verification Pending');
+  const [warProviderName, setWarProviderName] = useState('');
+  const [warProviderContact, setWarProviderContact] = useState('');
+  const [warRepairCost, setWarRepairCost] = useState<string>('');
+  const [warNotes, setWarNotes] = useState('');
+  const [warError, setWarError] = useState<string | null>(null);
 
   // --- Assign Modal State ---
   const [assignTechId, setAssignTechId] = useState<number | ''>('');
@@ -237,6 +280,9 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
   const [rejectReason, setRejectReason] = useState('');
   const [reopenReason, setReopenReason] = useState('');
 
+  // STRICT ROLE ENFORCEMENT: Only LAB_INSTRUCTOR and SERVER can report faults
+  const canReportFault = user?.role === 'LAB_INSTRUCTOR' || user?.role === 'SERVER';
+  const isStoreInCharge = user?.role === 'SERVER';
   const isInstructorOrAdmin = user?.role === 'LAB_INSTRUCTOR' || user?.role === 'ADMIN' || user?.role === 'SERVER';
   const isTechnician = user?.role === 'TECHNICIAN' || user?.role === 'SERVER';
 
@@ -445,6 +491,7 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
           asset_id: reportTargetType === 'asset' && reportAssetId ? Number(reportAssetId) : undefined,
           fault_category: reportCategory,
           priority: reportPriority,
+          condition_reported: reportCondition,
           description: reportDescription.trim(),
           is_safety_hazard: reportSafetyHazard,
           safety_warning: reportSafetyHazard ? reportSafetyWarning.trim() : undefined,
@@ -457,6 +504,7 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
       setReportTitle('');
       setReportDescription('');
       setReportAssetId('');
+      setReportCondition('Not Working');
       setReportSafetyHazard(false);
       setReportSafetyWarning('');
       setUploadedAttachmentUrl(null);
@@ -465,6 +513,30 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
       loadFaults();
     } catch (err: any) {
       setReportError(err.message || 'Failed to submit fault report.');
+    }
+  };
+
+  // Store In-charge: Warranty Verification & Service Provider Repair Update
+  const handleWarrantyRepairUpdate = async () => {
+    if (!showWarrantyModal) return;
+    setWarError(null);
+    try {
+      await apiRequest(`/faults/${showWarrantyModal.id}/warranty-repair-update`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          warranty_verified: true,
+          warranty_covered: warCovered,
+          repair_workflow_stage: warClaimStatus,
+          service_provider_name: warProviderName.trim() || undefined,
+          service_provider_contact: warProviderContact.trim() || undefined,
+          estimated_repair_cost: warRepairCost ? Number(warRepairCost) : undefined,
+          warranty_verification_notes: `${warMode}: ${warNotes.trim() || warClaimStatus}`
+        })
+      });
+      setShowWarrantyModal(null);
+      loadFaults();
+    } catch (err: any) {
+      setWarError(err.message || 'Failed to update warranty/service status.');
     }
   };
 
@@ -851,7 +923,7 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
             <span>Export CSV</span>
           </button>
 
-          {isInstructorOrAdmin && (
+          {canReportFault && (
             <button
               onClick={() => {
                 setShowReportModal(true);
@@ -1140,6 +1212,27 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
                         </button>
                       )}
 
+                      {/* Store In-charge: Warranty & Service Provider Repair */}
+                      {isStoreInCharge && !['Verified and Closed', 'Rejected'].includes(fault.status) && (
+                        <button
+                          onClick={() => {
+                            setShowWarrantyModal(fault);
+                            setWarCovered(Boolean(fault.warranty_covered));
+                            setWarMode(fault.warranty_covered ? 'Warranty Service' : 'In-House');
+                            setWarClaimStatus(fault.repair_workflow_stage || 'Warranty Verification Pending');
+                            setWarProviderName(fault.service_provider_name || fault.asset_purchase_info?.supplier_name || '');
+                            setWarProviderContact(fault.service_provider_contact || fault.asset_purchase_info?.supplier_phone || '');
+                            setWarRepairCost(fault.estimated_repair_cost != null ? String(fault.estimated_repair_cost) : '');
+                            setWarNotes(fault.warranty_verification_notes || '');
+                            setWarError(null);
+                          }}
+                          className="px-2.5 py-1 bg-cyan-50 hover:bg-cyan-100 text-cyan-800 rounded-lg text-[11px] font-semibold transition"
+                        >
+                          <ShieldAlert className="h-3 w-3 inline mr-1" />
+                          Warranty/Service
+                        </button>
+                      )}
+
                       {/* Technician Repair Workspace */}
                       {isTechnician && fault.repair_job && (
                         <button
@@ -1205,7 +1298,7 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
       {/* ======================================================== */}
       {/* MODAL 1: REPORT EQUIPMENT FAULT                          */}
       {/* ======================================================== */}
-      {showReportModal && (
+      {showReportModal && canReportFault && (
         <div 
           onClick={(e) => { if (e.target === e.currentTarget) setShowReportModal(false); }}
           className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto"
@@ -1338,8 +1431,8 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
                 </div>
               )}
 
-              {/* Category & Priority Grid */}
-              <div className="grid grid-cols-2 gap-3">
+              {/* Category, Priority & Condition Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Fault Category *</label>
                   <select
@@ -1362,6 +1455,19 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
                   >
                     {FAULT_PRIORITIES.map(p => (
                       <option key={p} value={p}>{p}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Equipment Condition *</label>
+                  <select
+                    value={reportCondition}
+                    onChange={(e) => setReportCondition(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-navy-600 font-medium"
+                  >
+                    {CONDITION_OPTIONS.map(cond => (
+                      <option key={cond} value={cond}>{cond}</option>
                     ))}
                   </select>
                 </div>
@@ -1520,6 +1626,40 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
                   {selectedDetailFault.description}
                 </p>
               </div>
+
+              {/* Purchase & Warranty Information Panel (Part 6 & 7) */}
+              {(selectedDetailFault.asset_purchase_info || selectedDetailFault.condition_reported || selectedDetailFault.repair_workflow_stage) && (
+                <div className="bg-cyan-50 border border-cyan-200 rounded-xl p-3.5 space-y-2">
+                  <div className="font-bold text-cyan-900 flex items-center justify-between">
+                    <span>Equipment Condition, Purchase & Warranty Coverage</span>
+                    {selectedDetailFault.condition_reported && (
+                      <span className="px-2 py-0.5 rounded-full bg-white text-cyan-800 border border-cyan-300 text-[10px] font-bold">
+                        Condition: {selectedDetailFault.condition_reported}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px] text-slate-700">
+                    <div><span className="text-slate-500 block">Supplier:</span><strong>{selectedDetailFault.asset_purchase_info?.supplier_name || 'N/A'}</strong></div>
+                    <div><span className="text-slate-500 block">Warranty Status:</span><strong>{selectedDetailFault.asset_purchase_info?.warranty_status || 'Not Recorded'}</strong></div>
+                    <div><span className="text-slate-500 block">Guarantee Status:</span><strong>{selectedDetailFault.asset_purchase_info?.guarantee_status || 'Not Recorded'}</strong></div>
+                    {selectedDetailFault.asset_purchase_info?.purchase_date && (
+                      <div><span className="text-slate-500 block">Purchase Date:</span><strong>{selectedDetailFault.asset_purchase_info.purchase_date}</strong></div>
+                    )}
+                    {selectedDetailFault.repair_workflow_stage && (
+                      <div><span className="text-slate-500 block">Warranty / Repair Stage:</span><strong>{selectedDetailFault.repair_workflow_stage}</strong></div>
+                    )}
+                    {selectedDetailFault.estimated_repair_cost != null && (
+                      <div><span className="text-slate-500 block">Est. Repair Cost:</span><strong>₹{selectedDetailFault.estimated_repair_cost}</strong></div>
+                    )}
+                  </div>
+                  {selectedDetailFault.service_provider_name && (
+                    <div className="text-[11px] text-cyan-900 pt-1 border-t border-cyan-200/70">
+                      <strong>Service Provider:</strong> {selectedDetailFault.service_provider_name} {selectedDetailFault.service_provider_contact ? `(${selectedDetailFault.service_provider_contact})` : ''}
+                      {selectedDetailFault.warranty_verification_notes && <div className="mt-0.5 italic">{selectedDetailFault.warranty_verification_notes}</div>}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Attachment Preview */}
               {selectedDetailFault.attachment_url && (
@@ -2282,6 +2422,78 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
                 >
                   Reopen Ticket
                 </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================== */}
+      {/* MODAL 8: STORE WARRANTY & SERVICE PROVIDER REPAIR        */}
+      {/* ======================================================== */}
+      {showWarrantyModal && (
+        <div
+          onClick={(e) => { if (e.target === e.currentTarget) setShowWarrantyModal(null); }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+        >
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200">
+            <div className="bg-navy-900 text-white p-4 flex justify-between items-center">
+              <h3 className="font-semibold text-sm">Warranty & Service Provider Workflow: {showWarrantyModal.report_number}</h3>
+              <button onClick={() => setShowWarrantyModal(null)} className="text-slate-400 hover:text-white"><X className="h-5 w-5" /></button>
+            </div>
+            <div className="p-6 space-y-3 text-xs">
+              {warError && <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl">{warError}</div>}
+              {showWarrantyModal.asset_purchase_info && (
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] space-y-1">
+                  <div><strong>Recorded Warranty:</strong> {showWarrantyModal.asset_purchase_info.warranty_status || 'Not Recorded'} • <strong>Guarantee:</strong> {showWarrantyModal.asset_purchase_info.guarantee_status || 'Not Recorded'}</div>
+                  <div><strong>Supplier:</strong> {showWarrantyModal.asset_purchase_info.supplier_name || 'N/A'} {showWarrantyModal.asset_purchase_info.supplier_phone ? `(${showWarrantyModal.asset_purchase_info.supplier_phone})` : ''}</div>
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Repair Mode *</label>
+                  <select value={warMode} onChange={(e) => setWarMode(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl">
+                    <option value="In-House">In-House Technician</option>
+                    <option value="Warranty Service">Warranty Service (Under Warranty)</option>
+                    <option value="Paid External Service">Paid External Service</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Claim / Service Status *</label>
+                  <select value={warClaimStatus} onChange={(e) => setWarClaimStatus(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl">
+                    <option value="Warranty Verification Pending">Warranty Verification Pending</option>
+                    <option value="Sent for Warranty Service">Sent for Warranty Service</option>
+                    <option value="Warranty Repair Completed">Warranty Repair Completed</option>
+                    <option value="Out of Warranty — Paid Repair">Out of Warranty — Paid Repair</option>
+                    <option value="Service Quotation Received">Service Quotation Received</option>
+                  </select>
+                </div>
+              </div>
+              <label className="flex items-center space-x-2 p-2.5 bg-slate-50 border border-slate-200 rounded-xl cursor-pointer">
+                <input type="checkbox" checked={warCovered} onChange={(e) => setWarCovered(e.target.checked)} className="rounded text-navy-900" />
+                <span className="font-semibold text-slate-800">Confirmed Covered Under Active Warranty / Guarantee</span>
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Service Provider / Company</label>
+                  <input type="text" value={warProviderName} onChange={(e) => setWarProviderName(e.target.value)} placeholder="Authorized service centre" className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Service Provider Contact</label>
+                  <input type="text" value={warProviderContact} onChange={(e) => setWarProviderContact(e.target.value)} placeholder="Phone / Email" className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Estimated / Actual Cost (₹, 0 if Warranty Free)</label>
+                <input type="number" min="0" value={warRepairCost} onChange={(e) => setWarRepairCost(e.target.value)} placeholder="0" className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Store Verification & Service Notes</label>
+                <textarea rows={2} value={warNotes} onChange={(e) => setWarNotes(e.target.value)} placeholder="Ticket/RMA reference or service instructions..." className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              </div>
+              <div className="pt-2 flex justify-end space-x-2">
+                <button onClick={() => setShowWarrantyModal(null)} className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-medium">Cancel</button>
+                <button onClick={handleWarrantyRepairUpdate} className="px-4 py-2 bg-cyan-700 hover:bg-cyan-800 text-white rounded-xl font-semibold">Save Warranty/Service Update</button>
               </div>
             </div>
           </div>

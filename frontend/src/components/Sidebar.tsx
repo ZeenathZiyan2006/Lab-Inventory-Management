@@ -13,6 +13,8 @@ import {
   ShieldCheck,
   FlaskConical,
   Repeat,
+  Truck,
+  Trash2,
   X
 } from 'lucide-react';
 import { triggerSelectionGreeting } from './effects/SelectionGreetingRobot';
@@ -25,6 +27,8 @@ export type PageId =
   | 'exchange'
   | 'transfers'
   | 'requests'
+  | 'lifecycle'
+  | 'ewaste'
   | 'timetable'
   | 'ai'
   | 'reports'
@@ -90,6 +94,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: 'requests' as PageId,
       label: 'Purchase Requests',
       icon: ShoppingCart,
+      roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'HOD', 'PRINCIPAL']
+    },
+    {
+      id: 'lifecycle' as PageId,
+      label: 'Tracking & Proposals',
+      icon: Truck,
+      roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'TECHNICIAN', 'HOD', 'PRINCIPAL']
+    },
+    {
+      id: 'ewaste' as PageId,
+      label: 'E-Waste Management',
+      icon: Trash2,
       roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'HOD', 'PRINCIPAL']
     },
     {

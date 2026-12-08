@@ -15,6 +15,8 @@ import { FaultsPage } from './pages/FaultsPage';
 import { TransfersPage } from './pages/TransfersPage';
 import { ExchangePage } from './pages/ExchangePage';
 import { RequestsPage } from './pages/RequestsPage';
+import { LifecyclePage } from './pages/LifecyclePage';
+import { EwastePage } from './pages/EwastePage';
 import { TimetablePage } from './pages/TimetablePage';
 import { AIAssistantPage } from './pages/AIAssistantPage';
 import { ReportsPage } from './pages/ReportsPage';
@@ -114,6 +116,10 @@ export const App: React.FC = () => {
         return <TransfersPage />;
       case 'requests':
         return <RequestsPage />;
+      case 'lifecycle':
+        return <LifecyclePage />;
+      case 'ewaste':
+        return <EwastePage />;
       case 'timetable':
         return <TimetablePage />;
       case 'ai':

@@ -19,7 +19,7 @@ from app.schemas.schemas import (
     PurchaseRequestCreate, PurchaseApproval, PurchaseApprovalRequest,
     PurchaseOrderCreate, GoodsReceiptCreate, PurchaseResponse,
     PurchaseApprovalDecisionResponse, GoodsReceiptRecordResponse,
-    PurchaseStatusHistoryResponse, AssetRetireRequest
+    PurchaseStatusHistoryResponse, AssetRetireRequest, PurchaseDeliveryTrackingUpdate
 )
 from app.services.audit_service import log_audit
 from app.services.notification_service import create_notification
@@ -141,7 +141,18 @@ def _format_purchase_response(req: PurchaseRequest) -> PurchaseResponse:
         updated_at=req.updated_at,
         approval_decisions=decisions,
         goods_receipts=receipts,
-        status_history=history
+        status_history=history,
+        funding_proposal_id=req.funding_proposal_id,
+        delivery_status=req.delivery_status,
+        supplier_dispatch_date=req.supplier_dispatch_date,
+        tracking_number=req.tracking_number,
+        tracking_url=req.tracking_url,
+        courier_details=req.courier_details,
+        actual_arrival_date=req.actual_arrival_date,
+        inspection_status=req.inspection_status,
+        installation_status=req.installation_status,
+        warranty_duration=req.warranty_duration,
+        guarantee_duration=req.guarantee_duration
     )
 
 @router.get("", response_model=List[PurchaseResponse])
@@ -269,8 +280,13 @@ def get_purchase_by_id(
 def create_purchase_request(
     payload: PurchaseRequestCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.ADMIN]))
+    current_user: User = Depends(get_current_user)
 ):
+    if current_user.role != UserRole.SERVER:
+        raise HTTPException(
+            status_code=403,
+            detail="Only Server (Store In-charge) is authorized to submit purchase requests."
+        )
     if not verify_lab_access(current_user, payload.lab_id, db):
         raise HTTPException(status_code=403, detail="Not authorized for this laboratory")
 
@@ -347,8 +363,10 @@ MAX_QUOTATION_SIZE = 10 * 1024 * 1024  # 10 MB
 @router.post("/upload-quotation")
 async def upload_quotation_document(
     file: UploadFile = File(...),
-    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.ADMIN]))
+    current_user: User = Depends(get_current_user)
 ):
+    if current_user.role != UserRole.SERVER:
+        raise HTTPException(status_code=403, detail="Only Server (Store In-charge) is authorized to upload purchase quotations.")
     orig_name = os.path.basename(file.filename or "quotation.pdf")
     ext = os.path.splitext(orig_name)[1].lower()
     if ext not in ALLOWED_QUOTATION_EXTS:
@@ -562,8 +580,10 @@ def record_purchase_order(
     request_id: int,
     payload: PurchaseOrderCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.ADMIN]))
+    current_user: User = Depends(get_current_user)
 ):
+    if current_user.role != UserRole.SERVER:
+        raise HTTPException(status_code=403, detail="Only Server (Store In-charge) can place purchase orders.")
     req = db.query(PurchaseRequest).filter(PurchaseRequest.id == request_id).first()
     if not req:
         raise HTTPException(status_code=404, detail="Purchase request not found")
@@ -607,8 +627,10 @@ def record_goods_receipt(
     request_id: int,
     payload: GoodsReceiptCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.ADMIN]))
+    current_user: User = Depends(get_current_user)
 ):
+    if current_user.role != UserRole.SERVER:
+        raise HTTPException(status_code=403, detail="Only Server (Store In-charge) can record goods receipt.")
     req = db.query(PurchaseRequest).filter(PurchaseRequest.id == request_id).with_for_update().first()
     if not req:
         raise HTTPException(status_code=404, detail="Purchase request not found")
@@ -668,8 +690,17 @@ def record_goods_receipt(
                 lab_id=req.lab_id,
                 location_in_lab="Bench Station",
                 purchase_date=datetime.utcnow(),
-                purchase_price=req.estimated_unit_cost or (req.ordered_cost / req.quantity if req.ordered_cost else 0.0),
+                purchase_cost=req.estimated_unit_cost or (req.ordered_cost / req.quantity if req.ordered_cost else 0.0),
+                supplier_name=req.supplier_name,
+                supplier_contact_person=req.supplier_contact,
+                po_or_invoice_number=req.po_number,
+                location_status="Assigned to Laboratory",
+                condition="Working",
                 warranty_expiry=payload.warranty_expiry,
+                warranty_available=bool(payload.warranty_expiry or req.warranty_duration),
+                warranty_duration=req.warranty_duration,
+                guarantee_available=bool(req.guarantee_duration),
+                guarantee_duration=req.guarantee_duration,
                 status=AssetStatus.WORKING,
                 qr_code=f"QR:{custom_tag}:{serial}",
                 is_active=True
@@ -823,3 +854,62 @@ def retire_asset(
     db.refresh(asset)
     log_audit(db, "RETIRE_ASSET", "Asset", str(asset.id), current_user, f"Retired {asset.asset_id}: {payload.retirement_reason}")
     return {"message": f"Asset {asset.asset_id} successfully decommissioned and retired.", "asset_id": asset.id, "status": asset.status.value}
+
+
+@router.put("/{request_id}/delivery-tracking", response_model=PurchaseResponse)
+def update_delivery_tracking(
+    request_id: int,
+    payload: PurchaseDeliveryTrackingUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Part 11F: Tracks ordered equipment from supplier dispatch through delivery, inspection, installation, and lab assignment."""
+    if current_user.role != UserRole.SERVER:
+        raise HTTPException(status_code=403, detail="Only Server (Store In-charge) can update supplier delivery tracking.")
+    req = db.query(PurchaseRequest).filter(PurchaseRequest.id == request_id).first()
+    if not req:
+        raise HTTPException(status_code=404, detail="Purchase request not found")
+
+    prev_delivery = req.delivery_status or req.status.value
+    req.delivery_status = payload.delivery_status
+    if payload.supplier_dispatch_date is not None:
+        req.supplier_dispatch_date = payload.supplier_dispatch_date
+    if payload.tracking_number is not None:
+        req.tracking_number = payload.tracking_number.strip()
+    if payload.tracking_url is not None:
+        req.tracking_url = payload.tracking_url.strip()
+    if payload.courier_details is not None:
+        req.courier_details = payload.courier_details.strip()
+    if payload.actual_arrival_date is not None:
+        req.actual_arrival_date = payload.actual_arrival_date
+    if payload.inspection_status is not None:
+        req.inspection_status = payload.inspection_status.strip()
+    if payload.installation_status is not None:
+        req.installation_status = payload.installation_status.strip()
+    if payload.warranty_duration is not None:
+        req.warranty_duration = payload.warranty_duration.strip()
+    if payload.guarantee_duration is not None:
+        req.guarantee_duration = payload.guarantee_duration.strip()
+    if payload.assigned_lab_id:
+        req.lab_id = payload.assigned_lab_id
+
+    _log_purchase_history(
+        db, req, current_user,
+        action=f"Delivery Tracking: {payload.delivery_status}",
+        prev_status=prev_delivery,
+        new_status=payload.delivery_status,
+        reason=payload.notes or f"Tracking #: {req.tracking_number or 'N/A'}"
+    )
+    db.commit()
+    db.refresh(req)
+
+    for role_t in [UserRole.HOD, UserRole.LAB_INSTRUCTOR]:
+        create_notification(
+            db,
+            title=f"Purchase Delivery Update ({req.request_number}): {payload.delivery_status}",
+            message=f"{req.item_name} ({req.po_number or req.request_number}) -> {payload.delivery_status}. {payload.notes or ''}",
+            role=role_t,
+            link="/requests"
+        )
+    log_audit(db, "UPDATE_DELIVERY_TRACKING", "PurchaseRequest", str(req.id), current_user, f"Delivery status: {payload.delivery_status}")
+    return _format_purchase_response(req)

@@ -124,7 +124,7 @@ def _resolve_asset_data(asset: Asset, current_user: Optional[User], db: Session)
         "model": asset.model,
         "serial_number": asset.serial_number,
         "purchase_date": asset.purchase_date.strftime("%Y-%m-%d") if asset.purchase_date else None,
-        "can_report_fault": current_user is not None,
+        "can_report_fault": (current_user.role in [UserRole.LAB_INSTRUCTOR, UserRole.SERVER]) if current_user else False,
         "can_edit": ((current_user.role in [UserRole.ADMIN, UserRole.SERVER]) if current_user else False) or is_assigned,
         "is_authenticated": current_user is not None,
         "recent_history": [

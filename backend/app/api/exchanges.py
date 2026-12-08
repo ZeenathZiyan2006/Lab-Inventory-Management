@@ -15,7 +15,7 @@ from app.schemas.schemas import (
     ExchangeForwardToPrincipal, ExchangeHodExternalAction, ExchangePrincipalDecision,
     ExchangeForwardToInstructor, ExchangeInstructorAction, ExchangeMessageCreate,
     ExchangeCancelRequest, LabExchangeResponse, ExchangeMessageResponse,
-    ExchangeStatusHistoryResponse
+    ExchangeStatusHistoryResponse, ExchangePrincipalPermissionChoice
 )
 from app.services.audit_service import log_audit
 from app.services.notification_service import create_notification
@@ -119,6 +119,7 @@ def _format_exchange(ex: LabExchangeRequest) -> LabExchangeResponse:
         our_hod_id=ex.our_hod_id,
         our_hod_name=ex.our_hod.full_name if ex.our_hod else None,
         purpose=ex.purpose,
+        origin_scope=ex.origin_scope,
         equipment_name=ex.equipment_name,
         quantity=ex.quantity,
         reason=ex.reason,
@@ -402,14 +403,16 @@ def respond_internal_exchange(
 def create_external_exchange(
     payload: ExternalExchangeCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.EXTERNAL_HOD, UserRole.ADMIN, UserRole.SERVER]))
+    current_user: User = Depends(require_roles([UserRole.EXTERNAL_HOD, UserRole.HOD, UserRole.ADMIN, UserRole.SERVER]))
 ):
-    # Resolve Our HOD (External HOD MUST route through Our HOD first, never directly to Principal or Instructor)
+    # Resolve Our HOD (External HOD routes to Our HOD first; if an internal HOD creates it, assign to self)
     our_hod = None
     if payload.our_hod_id:
         our_hod = db.query(User).filter(
             User.id == payload.our_hod_id, User.role == UserRole.HOD, User.is_active == True
         ).first()
+    if not our_hod and current_user.role == UserRole.HOD:
+        our_hod = current_user
     if not our_hod:
         our_hod = db.query(User).filter(User.role == UserRole.HOD, User.is_active == True).order_by(User.id.asc()).first()
     if not our_hod:
@@ -423,47 +426,97 @@ def create_external_exchange(
         exchange_type=ExchangeType.EXTERNAL,
         sender_hod_id=current_user.id,
         sender_hod_name=ext_hod_name,
-        requires_principal_approval=True,  # Mandatory for external exchange
+        requires_principal_approval=payload.requires_principal_approval,
         external_institution_name=payload.external_institution_name.strip(),
         external_department_or_lab=payload.external_department_or_lab.strip(),
         external_hod_name=ext_hod_name,
         external_contact_info=payload.external_contact_info.strip(),
         our_hod_id=our_hod.id,
         purpose=payload.purpose.strip(),
+        origin_scope=(payload.origin_scope or "Other Dept / Lab Within College").strip(),
         equipment_name=payload.equipment_name.strip(),
         quantity=payload.quantity,
         reason=payload.reason.strip(),
         additional_message=payload.additional_message.strip() if payload.additional_message else None,
         required_date=payload.required_date.strip(),
-        status=ExchangeStatus.NEW_REQUEST,
+        status=ExchangeStatus.UNDER_HOD_REVIEW if current_user.role == UserRole.HOD else ExchangeStatus.NEW_REQUEST,
     )
     db.add(ex)
     db.flush()
 
     original_msg = (
         f"[External Lab Exchange Request]\n"
-        f"External Institution: {ex.external_institution_name}\n"
+        f"Scope: {ex.origin_scope}\n"
+        f"Institution / College: {ex.external_institution_name}\n"
         f"Department / Lab: {ex.external_department_or_lab}\n"
-        f"External HOD: {ex.external_hod_name} ({ex.external_contact_info})\n"
+        f"Requesting HOD: {ex.external_hod_name} ({ex.external_contact_info})\n"
         f"Equipment Required: {ex.equipment_name} (Qty: {ex.quantity})\n"
+        f"Principal Permission Required: {'Yes' if ex.requires_principal_approval else 'No'}\n"
         f"Purpose: {ex.purpose}\n"
         f"Reason: {ex.reason}\n"
         f"Required Date: {ex.required_date}"
         + (f"\nAdditional Message: {ex.additional_message}" if ex.additional_message else "")
     )
     _add_message(db, ex, current_user, original_msg, action_tag="Original External HOD Request", recipient_role="HOD")
-    _add_history(db, ex, current_user, None, ExchangeStatus.NEW_REQUEST.value, "External Request Submitted to Our HOD", ex.purpose)
+    _add_history(db, ex, current_user, None, ex.status.value, "External Request Submitted to Our HOD", ex.purpose)
     db.commit()
     db.refresh(ex)
 
-    create_notification(
-        db,
-        title=f"New External Lab Exchange Request from {ex.external_institution_name}",
-        message=f"External HOD {ex.external_hod_name} ({ex.external_department_or_lab}) requested {ex.quantity}x {ex.equipment_name} by {ex.required_date}. Please review.",
-        user_id=our_hod.id,
-        link="/exchange",
-    )
+    if our_hod.id != current_user.id:
+        create_notification(
+            db,
+            title=f"New External Lab Exchange Request from {ex.external_institution_name}",
+            message=f"HOD {ex.external_hod_name} ({ex.external_department_or_lab}) requested {ex.quantity}x {ex.equipment_name} by {ex.required_date}. Please review.",
+            user_id=our_hod.id,
+            link="/exchange",
+        )
     log_audit(db, "CREATE_EXTERNAL_EXCHANGE", "LabExchangeRequest", str(ex.id), current_user, f"Submitted external exchange {ex.request_number}")
+    return _format_exchange(ex)
+
+
+@router.post("/{exchange_id}/principal-permission-choice", response_model=LabExchangeResponse)
+def set_principal_permission_choice(
+    exchange_id: int,
+    payload: ExchangePrincipalPermissionChoice,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles([UserRole.HOD, UserRole.ADMIN, UserRole.SERVER]))
+):
+    """HOD chooses whether Principal permission is required ('Yes' -> forwards & waits for Principal; 'No' -> allows direct Lab Instructor instruction on same page)."""
+    ex = db.query(LabExchangeRequest).filter(LabExchangeRequest.id == exchange_id).first()
+    if not ex:
+        raise HTTPException(status_code=404, detail="Exchange request not found")
+    if not _user_is_involved_hod(current_user, ex):
+        raise HTTPException(status_code=403, detail="Only an involved HOD can decide Principal permission requirement")
+    if ex.assigned_instructor_id is not None:
+        raise HTTPException(status_code=400, detail="Instruction has already been sent to a Lab Instructor")
+
+    prev = ex.status.value
+    ex.requires_principal_approval = payload.requires_principal_approval
+
+    if payload.requires_principal_approval:
+        rec = (payload.hod_recommendation or "Principal permission required before instructing Lab Instructor.").strip()
+        ex.forwarded_to_principal_by_id = current_user.id
+        ex.forwarded_to_principal_at = datetime.utcnow()
+        ex.hod_recommendation = rec
+        ex.principal_decision = "Pending"
+        ex.status = ExchangeStatus.PENDING_PRINCIPAL_APPROVAL
+        _add_message(db, ex, current_user, f"[Permission Requested from Principal]\n{rec}", action_tag="Forwarded to Principal", recipient_role="PRINCIPAL")
+        _add_history(db, ex, current_user, prev, ExchangeStatus.PENDING_PRINCIPAL_APPROVAL.value, "HOD Selected Principal Permission: YES (Waiting for Principal)", rec)
+        db.commit()
+        db.refresh(ex)
+        create_notification(
+            db,
+            title=f"Principal Approval Needed: {ex.request_number} ({ex.equipment_name})",
+            message=f"HOD {current_user.full_name} requested Principal permission for {ex.equipment_name} (Qty: {ex.quantity}).",
+            role=UserRole.PRINCIPAL,
+            link="/exchange",
+        )
+    else:
+        ex.status = ExchangeStatus.UNDER_HOD_REVIEW
+        _add_history(db, ex, current_user, prev, ExchangeStatus.UNDER_HOD_REVIEW.value, "HOD Selected Principal Permission: NO (Direct to Lab Instructor Allowed)", payload.hod_recommendation)
+        db.commit()
+        db.refresh(ex)
+
     return _format_exchange(ex)
 
 
@@ -686,16 +739,11 @@ def forward_to_instructor(
             detail=f"Cannot forward request in '{ex.status.value}' status to Lab Instructor."
         )
 
-    # Enforce Rule 6 & 8: External exchange (or internal exchange requiring Principal approval) MUST be Approved by Principal first
-    if ex.exchange_type == ExchangeType.EXTERNAL and ex.status != ExchangeStatus.APPROVED_BY_PRINCIPAL:
+    # Enforce Rule: Whenever Principal approval is required (Internal OR External), MUST be Approved by Principal first
+    if ex.requires_principal_approval and ex.status != ExchangeStatus.APPROVED_BY_PRINCIPAL:
         raise HTTPException(
             status_code=400,
-            detail="Principal approval is mandatory before forwarding an External Lab Exchange request to the Lab Instructor."
-        )
-    if ex.exchange_type == ExchangeType.INTERNAL and ex.requires_principal_approval and ex.status != ExchangeStatus.APPROVED_BY_PRINCIPAL:
-        raise HTTPException(
-            status_code=400,
-            detail="This internal exchange was marked as requiring Principal approval. Wait for Principal approval before forwarding to Lab Instructor."
+            detail="Waiting for Principal approval. You can only send instructions to the Lab Instructor after the Principal approves."
         )
 
     instructor = db.query(User).filter(
