@@ -1014,3 +1014,455 @@ def ensure_exchange_accounts():
         logger.warning(f"Note checking exchange accounts: {e}")
     finally:
         db.close()
+
+
+def ensure_master_workflow_examples():
+    """
+    Safely seeds realistic worked examples across ALL workflows (Master Records + Warranty/Guarantee,
+    Internal & External Exchanges, Cost Comparisons, Principal Funding Proposals, Movement/Overdue Tracking,
+    Supplier Delivery Tracking, and E-Waste Pipeline) ONLY if empty — preserving all existing data.
+    """
+    from datetime import timedelta
+    from app.models.models import (
+        ExchangeType, ExchangeStatus, LabExchangeRequest, ExchangeMessage, ExchangeStatusHistory,
+        RepairPurchaseComparison, FundingProposal, EquipmentMovement, EquipmentMovementUpdate,
+        EWasteItem, EWasteStatus, EWasteCategory,
+    )
+
+    db: Session = SessionLocal()
+    try:
+        now = datetime.utcnow()
+        u_hod1 = db.query(User).filter(User.email == "hod.aids@sode-edu.in").first() or db.query(User).filter(User.role == UserRole.HOD).first()
+        u_hod2 = db.query(User).filter(User.email == "hod.lab2@sode-edu.in").first()
+        u_ext = db.query(User).filter(User.email == "external.hod@sode-edu.in").first()
+        u_inst = db.query(User).filter(User.role == UserRole.LAB_INSTRUCTOR).first()
+        u_prin = db.query(User).filter(User.role == UserRole.PRINCIPAL).first()
+        u_srv = db.query(User).filter(User.role == UserRole.SERVER).first()
+        lab1 = db.query(Laboratory).filter(Laboratory.id == 1).first()
+        lab2 = db.query(Laboratory).filter(Laboratory.id == 2).first()
+        assets = db.query(Asset).order_by(Asset.id.asc()).limit(5).all()
+
+        # 1. Master Equipment Records: Supplier, Purchase, Separate Warranty & Guarantee Examples
+        if len(assets) >= 3 and not assets[0].supplier_name:
+            assets[0].supplier_name = "Dell Technologies India Pvt Ltd"
+            assets[0].supplier_contact_person = "Rohan Kulkarni"
+            assets[0].supplier_phone = "+91 80 4120 9900"
+            assets[0].supplier_email = "enterprise.support@dell.example"
+            assets[0].po_or_invoice_number = "PO-SMVITM-2025-101"
+            assets[0].purchase_date = assets[0].purchase_date or (now - timedelta(days=180))
+            assets[0].purchase_cost = assets[0].purchase_cost or 82000.0
+            assets[0].warranty_available = True
+            assets[0].warranty_start_date = now - timedelta(days=180)
+            assets[0].warranty_expiry = now + timedelta(days=545)
+            assets[0].warranty_duration = "2 Years Onsite ProSupport"
+            assets[0].guarantee_available = True
+            assets[0].guarantee_start_date = now - timedelta(days=180)
+            assets[0].guarantee_end_date = now + timedelta(days=185)
+            assets[0].guarantee_duration = "1 Year Replacement Guarantee"
+            assets[0].service_centre_details = "Dell Authorized Service Partner, Udupi / Mangalore"
+            assets[0].condition = assets[0].condition or "Working"
+            assets[0].location_status = assets[0].location_status or "Assigned to Laboratory"
+            assets[0].current_custodian = "Lab Instructor (F106)"
+
+            assets[1].supplier_name = "HP Enterprise Solutions India"
+            assets[1].supplier_phone = "+91 80 2550 4411"
+            assets[1].po_or_invoice_number = "PO-SMVITM-2024-044"
+            assets[1].purchase_date = assets[1].purchase_date or (now - timedelta(days=715))
+            assets[1].purchase_cost = assets[1].purchase_cost or 64000.0
+            assets[1].warranty_available = True
+            assets[1].warranty_expiry = now + timedelta(days=12)  # Expiring Soon
+            assets[1].warranty_duration = "2 Years Comprehensive"
+            assets[1].guarantee_available = True
+            assets[1].guarantee_end_date = now - timedelta(days=350)  # Expired Guarantee
+            assets[1].guarantee_duration = "1 Year Standard Guarantee"
+            assets[1].condition = assets[1].condition or "Working"
+            assets[1].location_status = assets[1].location_status or "Assigned to Laboratory"
+
+            assets[2].supplier_name = "Cisco Systems India"
+            assets[2].po_or_invoice_number = "PO-SMVITM-2023-018"
+            assets[2].purchase_date = assets[2].purchase_date or (now - timedelta(days=1150))
+            assets[2].purchase_cost = assets[2].purchase_cost or 48500.0
+            assets[2].warranty_available = True
+            assets[2].warranty_expiry = now - timedelta(days=60)  # Expired Warranty
+            assets[2].warranty_duration = "3 Years Hardware"
+            assets[2].guarantee_available = False
+            assets[2].service_centre_details = "Bantakal Authorized Tech Care"
+
+        # 2. Sample Internal & External Lab Exchanges
+        if db.query(LabExchangeRequest).count() == 0 and u_hod1 and u_hod2 and lab1 and lab2:
+            ex1 = LabExchangeRequest(
+                request_number="EXCH-INT-DEMO-001",
+                exchange_type=ExchangeType.INTERNAL,
+                sender_hod_id=u_hod1.id,
+                sender_hod_name=u_hod1.full_name,
+                sending_lab_id=lab1.id,
+                receiving_lab_id=lab2.id,
+                receiving_hod_id=u_hod2.id,
+                receiving_hod_decision="Accepted",
+                receiving_hod_remarks="Approved for direct internal exchange without Principal escalation.",
+                requires_principal_approval=False,
+                equipment_name="Dual-Band Wi-Fi 6 Access Points",
+                quantity=2,
+                reason="Workshop network expansion for practical examination batch.",
+                additional_message="Please shift from F106 rack to F107 cabinet before 9:00 AM.",
+                required_date=(now + timedelta(days=2)).strftime("%Y-%m-%d"),
+                status=ExchangeStatus.COMPLETED,
+                assigned_instructor_id=u_inst.id if u_inst else None,
+                forwarded_to_instructor_by_id=u_hod1.id,
+                forwarded_to_instructor_at=now - timedelta(days=1),
+                hod_instructions="Verify MAC tags and mount cleanly in Lab 2.",
+                instructor_availability="Available",
+                instructor_notes="Shifted and verified connectivity in Lab 2.",
+                instructor_confirmed_at=now - timedelta(hours=12),
+                completed_at=now - timedelta(hours=6),
+            )
+            db.add(ex1)
+            db.flush()
+            db.add_all([
+                ExchangeMessage(exchange_id=ex1.id, sender_id=u_hod1.id, sender_name=u_hod1.full_name, sender_role="HOD", recipient_role="HOD", action_tag="Internal Request", message="Requesting 2 Wi-Fi 6 APs for Cloud Lab batch."),
+                ExchangeMessage(exchange_id=ex1.id, sender_id=u_hod2.id, sender_name=u_hod2.full_name, sender_role="HOD", recipient_role="LAB_INSTRUCTOR", action_tag="Forwarded Direct", message="Direct HOD transfer approved; Lab Instructor please coordinate transfer."),
+                ExchangeStatusHistory(exchange_id=ex1.id, user_id=u_hod1.id, user_name=u_hod1.full_name, user_role="HOD", previous_status=None, new_status=ExchangeStatus.COMPLETED.value, action="Example Direct Internal Exchange Completed", remarks="Verified end-to-end."),
+            ])
+
+            ex2 = LabExchangeRequest(
+                request_number="EXCH-EXT-DEMO-001",
+                exchange_type=ExchangeType.EXTERNAL,
+                sender_hod_id=u_ext.id if u_ext else u_hod2.id,
+                sender_hod_name=u_ext.full_name if u_ext else "External HOD",
+                external_institution_name="SMVITM CSE Department",
+                external_department_or_lab="CSE Research & IoT Lab",
+                external_hod_name="HOD (CSE)",
+                external_contact_info="external.hod@sode-edu.in",
+                our_hod_id=u_hod1.id,
+                origin_scope="Other Dept Within College",
+                purpose="Inter-Department AI & Robotics Hackathon",
+                requires_principal_approval=True,
+                equipment_name="NVIDIA Jetson Orin Nano Kits",
+                quantity=2,
+                reason="Required for edge-vision inference demonstration during department event.",
+                additional_message="Will return within 5 working days with signed custody sheet.",
+                required_date=(now + timedelta(days=4)).strftime("%Y-%m-%d"),
+                status=ExchangeStatus.APPROVED_BY_PRINCIPAL,
+                forwarded_to_principal_by_id=u_hod1.id,
+                forwarded_to_principal_at=now - timedelta(hours=10),
+                hod_recommendation="Recommended with 5-day return undertaking.",
+                principal_id=u_prin.id if u_prin else None,
+                principal_decision="Approved",
+                principal_decision_message="Sanctioned by Principal for academic event. Our HOD may now instruct Lab Instructor.",
+                principal_decided_at=now - timedelta(hours=3),
+            )
+            db.add(ex2)
+            db.flush()
+            db.add_all([
+                ExchangeMessage(exchange_id=ex2.id, sender_id=ex2.sender_hod_id, sender_name=ex2.sender_hod_name, sender_role="EXTERNAL_HOD", recipient_role="HOD", action_tag="External Request", message="Requesting 2 Jetson Orin Nano kits for AI Hackathon."),
+                ExchangeMessage(exchange_id=ex2.id, sender_id=u_prin.id if u_prin else u_hod1.id, sender_name=u_prin.full_name if u_prin else "Principal", sender_role="PRINCIPAL", recipient_role="HOD", action_tag="Principal Approved", message="Approved for 5 working days with equipment return custody slip."),
+                ExchangeStatusHistory(exchange_id=ex2.id, user_id=u_prin.id if u_prin else u_hod1.id, user_name=u_prin.full_name if u_prin else "Principal", user_role="PRINCIPAL", previous_status=ExchangeStatus.PENDING_PRINCIPAL_APPROVAL.value, new_status=ExchangeStatus.APPROVED_BY_PRINCIPAL.value, action="Approved by Principal", remarks="Ready for HOD to instruct Lab Instructor."),
+            ])
+
+            ex3 = LabExchangeRequest(
+                request_number="EXCH-EXT-DEMO-002",
+                exchange_type=ExchangeType.EXTERNAL,
+                sender_hod_id=u_ext.id if u_ext else u_hod2.id,
+                sender_hod_name=u_ext.full_name if u_ext else "External HOD",
+                external_institution_name="NMAMIT Nitte",
+                external_department_or_lab="Data Science Computing Lab",
+                external_hod_name="Dr. External Collaborator",
+                external_contact_info="ds.lab@external.edu",
+                our_hod_id=u_hod1.id,
+                origin_scope="External Institution",
+                purpose="Joint Faculty FDP Workshop",
+                requires_principal_approval=True,
+                equipment_name="High-Lumen Laser Projector",
+                quantity=1,
+                reason="Workshop keynote presentation backup unit.",
+                additional_message="Awaiting Our HOD initial review & Principal permission decision.",
+                required_date=(now + timedelta(days=7)).strftime("%Y-%m-%d"),
+                status=ExchangeStatus.NEW_REQUEST,
+            )
+            db.add(ex3)
+            db.flush()
+            db.add(ExchangeStatusHistory(exchange_id=ex3.id, user_id=ex3.sender_hod_id, user_name=ex3.sender_hod_name, user_role="EXTERNAL_HOD", previous_status=None, new_status=ExchangeStatus.NEW_REQUEST.value, action="External Request Received", remarks="New request awaiting HOD review."))
+
+        # 3. Sample Cost Comparison & Principal Funding Proposals
+        if db.query(RepairPurchaseComparison).count() == 0 and u_srv and assets:
+            cmp1 = RepairPurchaseComparison(
+                comparison_number="CMP-DEMO-2026-01",
+                asset_id=assets[2].id if len(assets) > 2 else assets[0].id,
+                prepared_by_id=u_srv.id,
+                current_condition="Beyond Repair",
+                original_purchase_price=48500.0,
+                purchase_date_str=(now - timedelta(days=1150)).strftime("%Y-%m-%d"),
+                equipment_age_str="3.1 Years",
+                warranty_status_str="Warranty Expired",
+                previous_repair_expenses=8500.0,
+                current_repair_quotation=28000.0,
+                spare_parts_cost=6500.0,
+                service_charges=2500.0,
+                transport_charges=1000.0,
+                total_repair_cost=38000.0,
+                estimated_repair_days=14,
+                expected_usable_life_repair="1 Year",
+                repair_warranty="3 Months Service Only",
+                new_equipment_name="Cisco Catalyst 2960X Managed 24-Port Switch",
+                new_brand_model="Cisco WS-C2960X-24TS-L",
+                new_supplier_name="Cisco Systems India",
+                new_supplier_contact="+91 80 4411 2233",
+                new_quotation_amount=46000.0,
+                new_additional_costs=4500.0,
+                new_installation_cost=1500.0,
+                total_new_cost=52000.0,
+                expected_delivery_days=7,
+                new_warranty_duration="3 Years Hardware Replacement",
+                new_guarantee_duration="1 Year Onsite",
+                cost_difference=14000.0,
+                recommended_option="Purchase New Equipment",
+                reason_for_recommendation="Repair cost (INR 38,000) exceeds 73% of a brand-new unit with 3-year warranty.",
+            )
+            db.add(cmp1)
+            db.flush()
+
+            p1 = FundingProposal(
+                proposal_number="PROP-DEMO-2026-01",
+                comparison_id=cmp1.id,
+                asset_id=cmp1.asset_id,
+                department_id=1,
+                lab_id=lab1.id if lab1 else 1,
+                prepared_by_id=u_srv.id,
+                equipment_name="Cisco Catalyst 2960X Managed Switch (Replacement)",
+                reason="Core rack switch power rail damaged; out of warranty.",
+                existing_condition="Beyond Repair",
+                original_purchase_info="INR 48,500 (Out of Warranty)",
+                supplier_manufacturer_info="Cisco Systems India",
+                warranty_guarantee_status="Warranty Expired",
+                repair_cost_estimate=38000.0,
+                new_purchase_estimate=52000.0,
+                recommended_option="Purchase New Equipment",
+                amount_requested=52000.0,
+                store_recommendation="Recommend new purchase (3Y warranty vs INR 38,000 short-life repair).",
+                status="Pending Principal Approval",
+            )
+            p2 = FundingProposal(
+                proposal_number="PROP-DEMO-2026-02",
+                asset_id=assets[0].id,
+                department_id=1,
+                lab_id=lab1.id if lab1 else 1,
+                prepared_by_id=u_srv.id,
+                equipment_name="15kVA Online UPS Battery Bank Refresh",
+                reason="Backup runtime dropped below 10 minutes during power outage drill.",
+                existing_condition="Repair Required",
+                repair_cost_estimate=22000.0,
+                new_purchase_estimate=95000.0,
+                recommended_option="Repair Existing Equipment",
+                amount_requested=22000.0,
+                store_recommendation="Replace 16 SMF batteries in existing healthy UPS chassis.",
+                status="Executed",
+                principal_id=u_prin.id if u_prin else None,
+                approved_option="Approved for Repair",
+                approved_amount=21500.0,
+                principal_remarks="Sanctioned up to INR 21,500 with old battery buyback.",
+                decided_at=now - timedelta(days=3),
+                executed_by_id=u_srv.id,
+                actual_expenditure=21200.0,
+                execution_notes="Batteries installed and load-tested for 45 mins.",
+                executed_at=now - timedelta(days=1),
+            )
+            db.add_all([p1, p2])
+
+        # 4. Sample Equipment Tracking & Movement (1 Overdue Alert + 1 Confirmed Return)
+        if db.query(EquipmentMovement).count() == 0 and u_srv and assets:
+            mv_asset = assets[1] if len(assets) > 1 else assets[0]
+            mv1 = EquipmentMovement(
+                tracking_id="TRK-DEMO-OVERDUE-01",
+                asset_id=mv_asset.id,
+                movement_type="Paid Repair",
+                from_location=mv_asset.laboratory.name if mv_asset.laboratory else "Core Computing Lab",
+                to_location="Apex Authorized Hardware Centre, Udupi",
+                from_lab_id=mv_asset.lab_id,
+                responsible_person="Apex Service Engineer",
+                handed_over_by_id=u_srv.id,
+                handed_over_by_name=u_srv.full_name,
+                service_centre_name="Apex Authorized Hardware Centre",
+                service_phone="+91 820 252 3344",
+                handover_reason="Motherboard voltage regulator diagnostics",
+                condition_at_handover="Repair Required",
+                handover_at=now - timedelta(days=9),
+                expected_return_date=now - timedelta(days=4),  # Intentionally overdue for visibility
+                original_expected_return_date=now - timedelta(days=4),
+                service_stage="Awaiting Spare Parts",
+                status="At Service Centre",
+                return_confirmed=False,
+            )
+            mv_asset.location_status = "At Technician / Service Centre"
+            mv_asset.expected_return_date = mv1.expected_return_date
+            mv2 = EquipmentMovement(
+                tracking_id="TRK-DEMO-RETURNED-01",
+                asset_id=assets[0].id,
+                movement_type="Warranty Service",
+                from_location=assets[0].laboratory.name if assets[0].laboratory else "Core Computing Lab",
+                to_location="Dell ProSupport Onsite Bench",
+                from_lab_id=assets[0].lab_id,
+                responsible_person="Dell ProSupport Engineer",
+                handed_over_by_id=u_srv.id,
+                handed_over_by_name=u_srv.full_name,
+                received_by_id=u_inst.id if u_inst else u_srv.id,
+                received_by_name=u_inst.full_name if u_inst else u_srv.full_name,
+                service_centre_name="Dell Technologies India",
+                handover_reason="Thermal paste & cooling fan warranty service",
+                condition_at_handover="Working",
+                handover_at=now - timedelta(days=12),
+                expected_return_date=now - timedelta(days=10),
+                actual_return_at=now - timedelta(days=10),
+                service_stage="Returned to Lab",
+                condition_after_return="Working",
+                work_completed="Cooling fan module replaced free under ProSupport warranty.",
+                actual_repair_cost=0.0,
+                is_working_confirmed=True,
+                return_confirmed=True,
+                status="Returned",
+            )
+            db.add_all([mv1, mv2])
+            db.flush()
+            db.add_all([
+                EquipmentMovementUpdate(movement_id=mv1.id, user_id=u_srv.id, user_name=u_srv.full_name, stage="Handed Over", notes="Logged gate pass and dispatched unit."),
+                EquipmentMovementUpdate(movement_id=mv1.id, user_id=u_srv.id, user_name=u_srv.full_name, stage="Awaiting Spare Parts", notes="Vendor awaiting VRM IC shipment."),
+                EquipmentMovementUpdate(movement_id=mv2.id, user_id=u_inst.id if u_inst else u_srv.id, user_name=u_inst.full_name if u_inst else "Lab Instructor", stage="Returned to Lab", notes="Confirmed working after warranty fan replacement."),
+            ])
+
+        # 5. Sample E-Waste Pipeline Items (Recommended -> Awaiting Principal -> Dispatched)
+        if db.query(EWasteItem).count() == 0 and lab1 and u_inst and u_srv:
+            ew1 = EWasteItem(
+                batch_number="EW-2026-REC-001",
+                item_name="Obsolete 17-inch LCD Monitor (F106-MON-09)",
+                category=EWasteCategory.DISPLAYS,
+                lab_id=lab1.id,
+                serial_number="CN-0V4921-64180-89B",
+                estimated_weight_kg=4.2,
+                hazardous_substances="CCFL Backlight Mercury, PCB Lead",
+                reason_for_condemnation="Panel vertical burnout and power board short; unserviceable.",
+                damage_details="Screen cracked internally & inverter PCB burnt.",
+                condition_at_recommendation="Beyond Repair",
+                status=EWasteStatus.RECOMMENDED,
+                recommended_by_id=u_inst.id,
+                recommended_date=now - timedelta(days=2),
+                requires_principal_approval=True,
+            )
+            ew2 = EWasteItem(
+                batch_number="EW-2026-PRN-001",
+                item_name="Degraded 12V 26Ah SMF UPS Batteries (Set of 4)",
+                category=EWasteCategory.BATTERIES,
+                lab_id=lab2.id if lab2 else lab1.id,
+                estimated_weight_kg=34.0,
+                hazardous_substances="Lead Plates, Sulfuric Acid Electrolyte",
+                reason_for_condemnation="Zero charge retention after 4 years continuous operation.",
+                damage_details="Swollen casing verified by Store In-charge.",
+                condition_at_recommendation="Beyond Repair",
+                status=EWasteStatus.PENDING_PRINCIPAL,
+                recommended_by_id=u_inst.id,
+                recommended_date=now - timedelta(days=5),
+                store_reviewed_by_id=u_srv.id,
+                store_review_notes="Verified swollen cells; forwarded for Principal disposal approval.",
+                store_reviewed_at=now - timedelta(days=3),
+                forwarded_to_principal_at=now - timedelta(days=3),
+                requires_principal_approval=True,
+            )
+            ew3 = EWasteItem(
+                batch_number="EW-2026-DSP-001",
+                item_name="Condemned Core-2-Duo Desktop Chassis (2 Units)",
+                category=EWasteCategory.COMPUTING,
+                lab_id=lab1.id,
+                estimated_weight_kg=16.5,
+                hazardous_substances="Lead Solder, Capacitor Dielectrics",
+                reason_for_condemnation="Legacy 10-year-old hardware condemned under Green Audit.",
+                status=EWasteStatus.DISPATCHED,
+                recommended_by_id=u_inst.id,
+                recommended_date=now - timedelta(days=20),
+                store_reviewed_by_id=u_srv.id,
+                store_reviewed_at=now - timedelta(days=18),
+                approved_by_id=u_prin.id if u_prin else u_srv.id,
+                approval_notes="Approved in Q4 Disposal Committee",
+                approval_date=now - timedelta(days=15),
+                recycler_name="KSPCB Authorized E-Waste Recycler",
+                recycler_license_no="KSPCB/CPCB/EW-2026/8492",
+                gate_pass_number="GP-KSPCB-2026-041",
+                salvage_value=1850.0,
+                disposal_method="Certified KSPCB Recycling",
+                responsible_person=u_srv.full_name,
+                disposal_date=now - timedelta(days=12),
+            )
+            db.add_all([ew1, ew2, ew3])
+
+        # 6. Sample Purchase Requests & Delivery Tracking Examples
+        from app.models.models import PurchaseRequestType, PurchaseStatusHistory
+        if db.query(PurchaseRequest).count() == 0 and u_srv and lab1:
+            pr1 = PurchaseRequest(
+                request_number="REQ-DEMO-2026-01",
+                request_type=PurchaseRequestType.NEW_PURCHASE,
+                item_name="27-inch IPS Full HD Lab Monitors",
+                description="Anti-glare dual-input IPS displays for AI Workstation bench upgrades.",
+                category="Peripherals",
+                lab_id=lab1.id,
+                quantity=4,
+                unit="Units",
+                estimated_unit_cost=14500.0,
+                estimated_total_cost=58000.0,
+                estimated_cost=58000.0,
+                justification="Four bench monitors suffered panel flicker beyond warranty.",
+                requested_by_id=u_srv.id,
+                supplier_name="Dell Technologies India Pvt Ltd",
+                supplier_contact="+91 80 4120 9900",
+                quotation_ref="QT-DELL-2026-309",
+                status=PurchaseStatus.PENDING_APPROVAL,
+                quantity_outstanding=4,
+            )
+            pr2 = PurchaseRequest(
+                request_number="REQ-DEMO-2026-02",
+                request_type=PurchaseRequestType.REPLENISHMENT,
+                item_name="TP-Link Omada Wi-Fi 6 Ceiling APs",
+                description="High-density wireless APs for Networks & Cloud Lab.",
+                category="Network",
+                lab_id=lab2.id if lab2 else lab1.id,
+                quantity=2,
+                unit="Units",
+                estimated_unit_cost=11000.0,
+                estimated_total_cost=22000.0,
+                estimated_cost=22000.0,
+                justification="Upgrade lab wireless testbed.",
+                requested_by_id=u_srv.id,
+                supplier_name="NetTech Enterprise Partners",
+                quotation_ref="QT-NT-2026-114",
+                status=PurchaseStatus.ORDERED,
+                hod_approved_by_id=u_hod1.id if u_hod1 else None,
+                hod_approval_status="Approved",
+                principal_approved_by_id=u_prin.id if u_prin else None,
+                principal_approval_status="Approved",
+                po_number="PO-SMVITM-2026-108",
+                ordered_by_id=u_srv.id,
+                ordered_at=now - timedelta(days=2),
+                ordered_cost=22000.0,
+                quantity_outstanding=2,
+                delivery_status="In Transit",
+                tracking_number="AWB-SMVITM-8821",
+                courier_details="BlueDart Institutional Logistics",
+                supplier_dispatch_date=(now - timedelta(days=1)).strftime("%Y-%m-%d"),
+            )
+            db.add_all([pr1, pr2])
+            db.flush()
+            db.add_all([
+                PurchaseStatusHistory(purchase_id=pr1.id, user_id=u_srv.id, new_status=PurchaseStatus.PENDING_APPROVAL.value, action="Purchase Request Created by Store In-charge", reason="Awaiting HOD / Principal approval."),
+                PurchaseStatusHistory(purchase_id=pr2.id, user_id=u_srv.id, previous_status=PurchaseStatus.APPROVED.value, new_status=PurchaseStatus.ORDERED.value, action="PO Placed & In Transit", reason="PO-SMVITM-2026-108 dispatched via BlueDart (AWB-SMVITM-8821)."),
+            ])
+        else:
+            ordered_pr = db.query(PurchaseRequest).filter(PurchaseRequest.status == PurchaseStatus.ORDERED).first()
+            if ordered_pr and not ordered_pr.delivery_status:
+                ordered_pr.delivery_status = "In Transit"
+                ordered_pr.tracking_number = "AWB-SMVITM-8821"
+                ordered_pr.courier_details = "BlueDart Institutional Logistics"
+                ordered_pr.supplier_dispatch_date = (now - timedelta(days=1)).strftime("%Y-%m-%d")
+
+        db.commit()
+        logger.info("Master workflow example records ensured safely.")
+    except Exception as e:
+        db.rollback()
+        logger.warning(f"Note ensuring master workflow examples: {e}")
+    finally:
+        db.close()

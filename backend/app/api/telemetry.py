@@ -271,7 +271,8 @@ def get_telemetry_overview(
         avg_cpu_usage=avg_cpu,
         avg_ram_usage=avg_ram,
         recent_auto_faults=recent_auto_faults,
-        items=items
+        items=items,
+        limitations_notice="Automated telemetry monitors lab heartbeats; physical inspection is required before safety or electrical sign-off."
     )
 
 @router.post("/scan-and-diagnose")

@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from app.core.config import settings
 from app.core.database import engine, Base
 from app.core.migrations import run_safe_migrations
-from app.seed.demo_data import seed_database, ensure_exchange_accounts
+from app.seed.demo_data import seed_database, ensure_exchange_accounts, ensure_master_workflow_examples
 import logging
 
 from app.api.auth import router as auth_router
@@ -39,6 +39,7 @@ async def lifespan(app: FastAPI):
     try:
         seed_database(reset=False)
         ensure_exchange_accounts()
+        ensure_master_workflow_examples()
     except Exception as e:
         logger.warning(f"Seed initialization note: {e}")
     yield

@@ -814,9 +814,9 @@ def get_asset_chronological_timeline(
 
     for f in db.query(FaultReport).filter(FaultReport.asset_id == asset.id).all():
         events.append({
-            "timestamp": f.reported_at.isoformat() if f.reported_at else "",
+            "timestamp": f.created_at.isoformat() if f.created_at else "",
             "category": "Fault / Repair",
-            "title": f"Fault Reported ({f.condition_reported or f.severity.value})",
+            "title": f"Fault Reported ({f.condition_reported or (f.priority.value if f.priority else 'Medium')})",
             "details": f.description,
             "actor": f.reported_by.full_name if f.reported_by else "Staff",
         })
@@ -839,12 +839,13 @@ def get_asset_chronological_timeline(
             })
 
     for ew in db.query(EWasteItem).filter(EWasteItem.asset_id == asset.id).all():
+        ew_ts = ew.recommended_date or ew.created_at
         events.append({
-            "timestamp": ew.identified_at.isoformat() if ew.identified_at else "",
+            "timestamp": ew_ts.isoformat() if ew_ts else "",
             "category": "E-Waste",
             "title": f"E-Waste Status: {ew.status.value}",
-            "details": ew.reason,
-            "actor": ew.recommended_by_name or "Staff",
+            "details": ew.reason_for_condemnation,
+            "actor": ew.recommended_by.full_name if ew.recommended_by else "Staff",
         })
 
     events.sort(key=lambda e: e["timestamp"] or "", reverse=True)

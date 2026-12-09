@@ -1037,7 +1037,7 @@ class TelemetryLabOverview(BaseModel):
     recent_auto_faults: List[dict] = []
     items: List[TelemetryItemResponse] = []
 
-    limitations_notice: str
+    limitations_notice: str = "Automated telemetry requires physical lab inspection before electrical certification."
 
 
 # --- Lab Equipment Exchange (Internal & External HOD-to-HOD) ---

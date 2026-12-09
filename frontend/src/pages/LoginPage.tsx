@@ -234,7 +234,7 @@ export const LoginPage: React.FC = () => {
       </div>
 
       {/* 2. Top-Right Institutional Creed (Outside Central Card) */}
-      <div className="absolute top-5 right-6 z-10 hidden sm:flex flex-col items-end">
+      <div className="absolute top-5 right-6 z-10 hidden xl:flex flex-col items-end">
         <div className="text-white/90 text-sm tracking-wide font-serif italic">
           <span>Technology</span>
           <span className="mx-2 text-white/40">|</span>
@@ -246,7 +246,7 @@ export const LoginPage: React.FC = () => {
       </div>
 
       {/* 3. Bottom-Left Campus Location Pill (Outside Central Card) */}
-      <div className="absolute bottom-5 left-6 z-10 hidden sm:flex items-center space-x-2 bg-[#0B192C]/70 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/15 text-white/90 text-xs shadow-lg">
+      <div className="absolute bottom-5 left-6 z-10 hidden xl:flex items-center space-x-2 bg-[#0B192C]/70 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/15 text-white/90 text-xs shadow-lg">
         <MapPin className="h-3.5 w-3.5 text-[#F2B544]" />
         <span className="font-medium tracking-wide">SMVITM Campus, Bantakal, Udupi, Karnataka</span>
       </div>
@@ -655,9 +655,8 @@ export const LoginPage: React.FC = () => {
               </span>
             </div>
 
-            {/* 6. Development Test Accounts (Development Fixture Only) */}
-            {import.meta.env.DEV && (
-              <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200/90 p-2 shadow-inner">
+            {/* 6. Quick Role Selector Buttons */}
+            <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200/90 p-2 shadow-inner">
                 <button
                   type="button"
                   onClick={() => setDemoOpen(!demoOpen)}
@@ -731,19 +730,11 @@ export const LoginPage: React.FC = () => {
                         <span className="truncate">Server / Controller</span>
                       </button>
                     </div>
-                    <div className="grid grid-cols-2 gap-1.5 mt-1.5 pt-1.5 border-t border-slate-200/60">
-                      <button
-                        type="button"
-                        onClick={() => setDemoUser('HOD (Lab B / CSE)', 'hod.lab2@sode-edu.in', 'Demo@123')}
-                        className="px-2 py-1 bg-[#ECFDF5] hover:bg-[#D1FAE5] text-[#047857] border border-[#A7F3D0] rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left"
-                      >
-                        <UserCheck className="h-3 w-3 flex-shrink-0" />
-                        <span className="truncate">HOD (Lab B)</span>
-                      </button>
+                    <div className="mt-1.5 pt-1.5 border-t border-slate-200/60">
                       <button
                         type="button"
                         onClick={() => setDemoUser('External HOD', 'external.hod@sode-edu.in', 'Demo@123')}
-                        className="px-2 py-1 bg-[#ECFEFF] hover:bg-[#CFFAFE] text-[#0E7490] border border-[#A5F3FC] rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left"
+                        className="w-full px-2 py-1 bg-[#ECFEFF] hover:bg-[#CFFAFE] text-[#0E7490] border border-[#A5F3FC] rounded-lg text-[11px] font-semibold flex items-center justify-center space-x-1.5 transition"
                       >
                         <Package className="h-3 w-3 flex-shrink-0" />
                         <span className="truncate">External HOD</span>
@@ -751,8 +742,7 @@ export const LoginPage: React.FC = () => {
                     </div>
                   </div>
                 )}
-              </div>
-            )}
+            </div>
           </div>
 
           {/* 7. Card Footer: Security & Role Compliance */}

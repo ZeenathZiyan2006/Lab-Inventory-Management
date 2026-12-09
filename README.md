@@ -30,17 +30,19 @@ The **Inventory Management System** is a complete, production-grade full-stack w
 
 ---
 
-## 👥 3. Demonstration Credentials & RBAC Roles
+## 👥 3. Demonstration Credentials & RBAC Roles (Universal Password: `Demo@123`)
 
 | Role | Institutional Email | Password | Scope & Responsibilities |
 | :--- | :--- | :--- | :--- |
-| **Lab Instructor** | `instructor@sode-edu.in` | `Instructor@123` | Assigned to Labs 1 & 2. Asset management, fault reporting, transfer requests, repair verification, and purchase requisitions. |
-| **Technician** | `technician@sode-edu.in` | `Tech@123` | Technician repair workbench, diagnostic logging, spare parts allocation, and repair completion submission. |
-| **Head of Department (HOD)** | `hod.aids@sode-edu.in` | `Hod@123` | Departmental approvals for inter-lab transfers and equipment purchase requisitions. |
-| **Principal** | `principal@sode-edu.in` | `Principal@123` | Executive sanctioning, campus capital expenditure oversight, and final budget approval. |
-| **Administrator** | `admin@sode-edu.in` | `Admin@123` | System settings, user provisioning, laboratory assignment, and full security audit logging. |
+| **Lab Instructor** | `instructor@sode-edu.in` | `Demo@123` | Assigned labs, asset tracking, fault & condition reporting, repair verification, physical return confirmation, and E-Waste recommendations. |
+| **Technician** | `technician@sode-edu.in` | `Demo@123` | Technician repair workbench, diagnostic logging, spare parts allocation, and service-stage updates. |
+| **Head of Department (HOD)** | `hod.aids@sode-edu.in` | `Demo@123` | Internal & External lab exchanges (with `Yes`/`No` Principal permission control), purchase approvals, and lab monitoring. |
+| **Principal** | `principal@sode-edu.in` | `Demo@123` | External exchange sanctioning, funding proposal approvals, purchase sanctioning, and E-Waste disposal approval. |
+| **Administrator** | `admin@sode-edu.in` | `Demo@123` | System settings, user provisioning, laboratory assignment, and full security audit logging. |
+| **Store In-charge / Server** | `server@sode-edu.in` | `Demo@123` | Central Store authority: purchase requests, PO & supplier delivery tracking, equipment master records, warranty repair workflow, repair vs new cost comparisons, funding proposals, and E-Waste review/dispatch. |
+| **External HOD** | `external.hod@sode-edu.in` | `Demo@123` | Submits External Lab Exchange requests to Our HOD, tracks Principal approvals, and views HOD replies. |
 
-> *Quick Login:* The login page contains one-click demo selector buttons to log into any role instantly during project evaluation.
+> *Quick Login:* Click any role selector button under **Development Test Accounts** on the login page to fill credentials cleanly.
 
 ---
 
