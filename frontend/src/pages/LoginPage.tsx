@@ -13,7 +13,6 @@ import {
   BarChart3,
   MapPin,
   FlaskConical,
-  Wrench,
   UserCheck,
   Award,
   KeyRound,
@@ -687,15 +686,6 @@ export const LoginPage: React.FC = () => {
 
                       <button
                         type="button"
-                        onClick={() => setDemoUser('Technician', 'technician@sode-edu.in', 'Demo@123')}
-                        className="px-2 py-1 bg-[#FEF3C7] hover:bg-[#FDE68A] text-[#B45309] border border-[#FDE68A] rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left"
-                      >
-                        <Wrench className="h-3 w-3 flex-shrink-0" />
-                        <span className="truncate">Technician</span>
-                      </button>
-
-                      <button
-                        type="button"
                         onClick={() => setDemoUser('Tejaswini H', 'hod.aids@sode-edu.in', 'Demo@123')}
                         className="px-2 py-1 bg-[#DCFCE7] hover:bg-[#BBF7D0] text-[#15803D] border border-[#BBF7D0] rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left"
                       >
@@ -729,12 +719,11 @@ export const LoginPage: React.FC = () => {
                         <Server className="h-3 w-3 flex-shrink-0 text-[#0D9488]" />
                         <span className="truncate">Server / Controller</span>
                       </button>
-                    </div>
-                    <div className="mt-1.5 pt-1.5 border-t border-slate-200/60">
+
                       <button
                         type="button"
                         onClick={() => setDemoUser('External HOD', 'external.hod@sode-edu.in', 'Demo@123')}
-                        className="w-full px-2 py-1 bg-[#ECFEFF] hover:bg-[#CFFAFE] text-[#0E7490] border border-[#A5F3FC] rounded-lg text-[11px] font-semibold flex items-center justify-center space-x-1.5 transition"
+                        className="px-2 py-1 bg-[#ECFEFF] hover:bg-[#CFFAFE] text-[#0E7490] border border-[#A5F3FC] rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left"
                       >
                         <Package className="h-3 w-3 flex-shrink-0" />
                         <span className="truncate">External HOD</span>
