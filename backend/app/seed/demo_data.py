@@ -1459,6 +1459,189 @@ def ensure_master_workflow_examples():
                 ordered_pr.courier_details = "BlueDart Institutional Logistics"
                 ordered_pr.supplier_dispatch_date = (now - timedelta(days=1)).strftime("%Y-%m-%d")
 
+        # 7. Server Purchase Usage Breakdown (Purchased: Used vs Not Used in Store) & Detailed Repair Part Examples
+        from app.models.models import GoodsReceiptRecord
+        if u_srv and lab1:
+            pr3 = db.query(PurchaseRequest).filter(PurchaseRequest.request_number == "REQ-DEMO-2026-03").first()
+            if not pr3:
+                pr3 = PurchaseRequest(
+                    request_number="REQ-DEMO-2026-03",
+                    request_type=PurchaseRequestType.NEW_PURCHASE,
+                    item_name="HP EliteDesk 800 G9 Mini Workstation",
+                    description="Compact Core i7 bench workstations received into Central Store; 1 deployed to F106 Lab, 2 held Unused in Store reserve.",
+                    category="Computing",
+                    lab_id=lab1.id,
+                    quantity=3,
+                    unit="Units",
+                    estimated_unit_cost=58000.0,
+                    estimated_total_cost=174000.0,
+                    estimated_cost=174000.0,
+                    justification="Batch procurement for AI & DS lab expansion & immediate standby reserve.",
+                    requested_by_id=u_srv.id,
+                    supplier_name="HP Enterprise Solutions India",
+                    supplier_contact="+91 80 2550 4411",
+                    quotation_ref="QT-HP-2026-508",
+                    status=PurchaseStatus.RECEIVED,
+                    hod_approved_by_id=u_hod1.id if u_hod1 else None,
+                    hod_approval_status="Approved",
+                    principal_approved_by_id=u_prin.id if u_prin else None,
+                    principal_approval_status="Approved",
+                    po_number="PO-SMVITM-2026-112",
+                    ordered_by_id=u_srv.id,
+                    ordered_at=now - timedelta(days=18),
+                    ordered_cost=174000.0,
+                    quantity_received=3,
+                    quantity_outstanding=0,
+                    delivery_status="Delivered to Institution",
+                    actual_arrival_date=now - timedelta(days=8),
+                    inspection_status="Passed Inspection",
+                    installation_status="1 Installed in Lab / 2 Stored in Central Store",
+                    warranty_duration="3 Years HP Onsite",
+                    guarantee_duration="1 Year Replacement",
+                )
+                db.add(pr3)
+                db.flush()
+                db.add_all([
+                    GoodsReceiptRecord(
+                        purchase_id=pr3.id,
+                        received_by_id=u_srv.id,
+                        quantity_received=3,
+                        condition_received="Satisfactory / Working",
+                        notes="All 3 units inspected cleanly; 1 deployed to F106 and 2 kept unused in Central Store.",
+                    ),
+                    PurchaseStatusHistory(
+                        purchase_id=pr3.id,
+                        user_id=u_srv.id,
+                        previous_status=PurchaseStatus.ORDERED.value,
+                        new_status=PurchaseStatus.RECEIVED.value,
+                        action="Goods Received & Inspected",
+                        reason="PO-SMVITM-2026-112 received into Central Store (3 units).",
+                    ),
+                ])
+
+            store_specs = [
+                ("SMVITM-AIDS-STORE-PR3-01", "HP EliteDesk 800 G9 Mini #1 (Store Reserve)", "Available in Store", "Central Store", "Central Store Shelf B-04", False),
+                ("SMVITM-AIDS-STORE-PR3-02", "HP EliteDesk 800 G9 Mini #2 (Awaiting Lab Setup)", "Installation Pending", "Central Store", "Central Store Bay B-05", False),
+                ("SMVITM-AIDS-LAB1-PR3-03", "HP EliteDesk 800 G9 Mini #3 (F106 Bench)", "Assigned to Laboratory", "Lab Instructor (F106)", "F106 Row 1 Bench 14", True),
+            ]
+            for acode, aname, loc_stat, cust, spot, is_used_unit in store_specs:
+                if not db.query(Asset).filter(Asset.asset_id == acode).first():
+                    db.add(Asset(
+                        asset_id=acode,
+                        name=aname,
+                        category="Computing",
+                        serial_number=f"SN-{acode[-6:]}",
+                        manufacturer="HP Enterprise",
+                        brand="HP",
+                        model="EliteDesk 800 G9 Mini",
+                        department_id=lab1.department_id,
+                        lab_id=lab1.id,
+                        location_in_lab=spot,
+                        purchase_date=now - timedelta(days=8),
+                        purchase_cost=58000.0,
+                        total_purchase_cost=58000.0,
+                        po_or_invoice_number="PO-SMVITM-2026-112",
+                        purchase_ref_number="REQ-DEMO-2026-03",
+                        supplier_name="HP Enterprise Solutions India",
+                        supplier_phone="+91 80 2550 4411",
+                        service_centre_details="HP Authorized Enterprise Care, Mangalore",
+                        warranty_available=True,
+                        warranty_start_date=now - timedelta(days=8),
+                        warranty_expiry=now + timedelta(days=1085),
+                        warranty_duration="3 Years HP Onsite",
+                        guarantee_available=True,
+                        guarantee_start_date=now - timedelta(days=8),
+                        guarantee_end_date=now + timedelta(days=357),
+                        guarantee_duration="1 Year Replacement",
+                        condition="Working",
+                        location_status=loc_stat,
+                        current_custodian=cust,
+                        status=AssetStatus.WORKING,
+                        qr_code=f"ASSET:{acode}",
+                        installation_date=(now - timedelta(days=5)) if is_used_unit else None,
+                    ))
+
+            # Add rich repair history + replaced part examples so Server sees repaired parts & non-working parts clearly
+            u_tech_or_srv = db.query(User).filter(User.role == UserRole.TECHNICIAN).first() or u_srv
+            if assets and u_inst and not db.query(FaultReport).filter(FaultReport.report_number == "SMVITM-FLT-HIST-01").first():
+                f_hist1 = FaultReport(
+                    report_number="SMVITM-FLT-HIST-01",
+                    title="Memory & NVMe Storage Upgrade / Replacement",
+                    fault_category="Hardware",
+                    asset_id=assets[0].id,
+                    lab_id=assets[0].lab_id,
+                    reported_by_id=u_inst.id,
+                    priority=FaultPriority.MEDIUM,
+                    description="Original DIMM stick failed memory stress check and SSD showed bad sectors.",
+                    status=FaultStatus.CLOSED,
+                    condition_reported="Repair Required",
+                    warranty_verified=True,
+                    warranty_covered=True,
+                    service_provider_name="Dell ProSupport Partner",
+                    repair_workflow_stage="Returned & Verified",
+                    created_at=now - timedelta(days=45),
+                )
+                db.add(f_hist1)
+                db.flush()
+                rj1 = RepairJob(
+                    fault_id=f_hist1.id,
+                    technician_id=u_tech_or_srv.id,
+                    status=FaultStatus.CLOSED,
+                    diagnosis="Faulty 16GB RAM stick & degraded 512GB NVMe SSD confirmed via diagnostics.",
+                    work_performed="Replaced 16GB DDR4 RAM Module and 512GB NVMe SSD; OS image restored cleanly.",
+                    repair_cost=0.0,
+                    completion_time=now - timedelta(days=42),
+                    is_verified=True,
+                    verified_at=now - timedelta(days=41),
+                )
+                db.add(rj1)
+                db.flush()
+                db.add_all([
+                    RepairPartItem(repair_id=rj1.id, part_name="16GB DDR4-3200 RAM Module", part_number="DELL-RAM-16G", quantity=1, unit_cost=3800.0, created_at=now - timedelta(days=42)),
+                    RepairPartItem(repair_id=rj1.id, part_name="512GB M.2 NVMe PCIe SSD", part_number="DELL-NVME-512", quantity=1, unit_cost=4200.0, created_at=now - timedelta(days=42)),
+                ])
+
+            f107_asset = db.query(Asset).filter(Asset.asset_id == "SMVITM-AIDS-F107-I5-F102-29").first()
+            if f107_asset and u_inst and not db.query(FaultReport).filter(FaultReport.report_number == "SMVITM-FLT-HIST-02").first():
+                if not f107_asset.brand:
+                    f107_asset.brand = f107_asset.manufacturer or "Acer"
+                if not f107_asset.supplier_name:
+                    f107_asset.supplier_name = "Acer India Institutional Partners"
+                f_hist2 = FaultReport(
+                    report_number="SMVITM-FLT-HIST-02",
+                    title="CMOS Battery & CPU Thermal Compound Service",
+                    fault_category="Hardware",
+                    asset_id=f107_asset.id,
+                    lab_id=f107_asset.lab_id,
+                    reported_by_id=u_inst.id,
+                    priority=FaultPriority.LOW,
+                    description="System clock resetting on cold boot; preventive thermal service performed.",
+                    status=FaultStatus.RESOLVED,
+                    condition_reported="Repair Required",
+                    repair_workflow_stage="Completed",
+                    created_at=now - timedelta(days=90),
+                )
+                db.add(f_hist2)
+                db.flush()
+                rj2 = RepairJob(
+                    fault_id=f_hist2.id,
+                    technician_id=u_tech_or_srv.id,
+                    status=FaultStatus.RESOLVED,
+                    diagnosis="Depleted CR2032 CMOS cell and dried heatsink paste.",
+                    work_performed="Replaced CMOS CR2032 cell and reapplied Arctic thermal compound.",
+                    repair_cost=450.0,
+                    completion_time=now - timedelta(days=88),
+                    is_verified=True,
+                    verified_at=now - timedelta(days=88),
+                )
+                db.add(rj2)
+                db.flush()
+                db.add(RepairPartItem(repair_id=rj2.id, part_name="CR2032 CMOS Battery & Thermal Paste", part_number="CMOS-THM-01", quantity=1, unit_cost=450.0, created_at=now - timedelta(days=88)))
+
+            open_psu_fault = db.query(FaultReport).filter(FaultReport.report_number == "SMVITM-FLT-2026-F107-01").first()
+            if open_psu_fault and open_psu_fault.repair_job and not open_psu_fault.repair_job.parts_requested:
+                open_psu_fault.repair_job.parts_requested = "500W 80+ Bronze PSU Power Supply Module"
+
         db.commit()
         logger.info("Master workflow example records ensured safely.")
     except Exception as e:

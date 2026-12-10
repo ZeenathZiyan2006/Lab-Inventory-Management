@@ -98,7 +98,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'lifecycle' as PageId,
-      label: 'Tracking & Proposals',
+      label: role === 'SERVER' ? 'Item Tracker & Proposals' : 'Tracking & Proposals',
       icon: Truck,
       roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'TECHNICIAN', 'HOD', 'PRINCIPAL']
     },

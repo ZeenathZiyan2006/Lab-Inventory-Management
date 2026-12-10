@@ -8,13 +8,16 @@ import {
   Plus,
   CheckCircle2,
   AlertTriangle,
-  Clock,
   RefreshCw,
   X,
   ArrowRight,
   History,
   ShieldCheck,
   Wrench,
+  PackageCheck,
+  Search,
+  Eye,
+  ShoppingCart,
 } from 'lucide-react';
 
 interface AssetRef {
@@ -34,12 +37,23 @@ export const LifecyclePage: React.FC = () => {
   const { user } = useAuth();
   const isStore = user?.role === 'SERVER';
   const isPrincipal = user?.role === 'PRINCIPAL';
+  const canViewTracker = ['SERVER', 'ADMIN', 'HOD', 'PRINCIPAL'].includes(user?.role || '');
   const canHandover = ['SERVER', 'ADMIN', 'LAB_INSTRUCTOR', 'TECHNICIAN'].includes(user?.role || '');
   const canConfirmReturn = ['SERVER', 'ADMIN', 'LAB_INSTRUCTOR'].includes(user?.role || '');
   const canUpdateStage = ['SERVER', 'TECHNICIAN', 'ADMIN'].includes(user?.role || '');
 
-  const [tab, setTab] = useState<'movements' | 'comparisons' | 'proposals'>('movements');
+  const [tab, setTab] = useState<'tracker' | 'movements' | 'comparisons' | 'proposals'>(
+    canViewTracker ? 'tracker' : 'movements'
+  );
   const [loading, setLoading] = useState(false);
+
+  // Server Item & Purchase Usage Tracker State
+  const [trackerSummary, setTrackerSummary] = useState<any>({});
+  const [trackerPurchases, setTrackerPurchases] = useState<any[]>([]);
+  const [trackerItems, setTrackerItems] = useState<any[]>([]);
+  const [trackerFilter, setTrackerFilter] = useState<string>('all');
+  const [trackerSearch, setTrackerSearch] = useState<string>('');
+  const [selectedTrackedItem, setSelectedTrackedItem] = useState<any>(null);
 
   // Shared Assets & Labs
   const [assets, setAssets] = useState<AssetRef[]>([]);
@@ -121,6 +135,30 @@ export const LifecyclePage: React.FC = () => {
     loadAllTabs();
   }, [overdueOnly]);
 
+  useEffect(() => {
+    if (canViewTracker) {
+      loadTrackerData();
+    } else if (tab === 'tracker') {
+      setTab('movements');
+    }
+  }, [trackerFilter, canViewTracker]);
+
+  const loadTrackerData = async (customSearch?: string) => {
+    if (!canViewTracker) return;
+    try {
+      const params = new URLSearchParams();
+      params.set('filter_mode', trackerFilter || 'all');
+      const q = customSearch !== undefined ? customSearch : trackerSearch;
+      if (q.trim()) params.set('search', q.trim());
+      const res = await apiRequest<any>(`/lifecycle/server-item-tracker?${params.toString()}`);
+      setTrackerSummary(res.summary || {});
+      setTrackerPurchases(res.purchase_requests || []);
+      setTrackerItems(res.items || []);
+    } catch (err) {
+      console.error('Failed to load server item tracker:', err);
+    }
+  };
+
   const loadReferenceData = async () => {
     try {
       const [aRes, lRes] = await Promise.all([
@@ -138,15 +176,27 @@ export const LifecyclePage: React.FC = () => {
   const loadAllTabs = async () => {
     setLoading(true);
     try {
-      const [movRes, cmpRes, propRes] = await Promise.all([
+      const requests: Promise<any>[] = [
         apiRequest<any>(`/lifecycle/movements${overdueOnly ? '?overdue_only=true' : ''}`),
         apiRequest<any[]>('/lifecycle/comparisons'),
         apiRequest<any[]>('/lifecycle/proposals'),
-      ]);
-      setMovementSummary(movRes.summary || {});
-      setMovements(movRes.items || []);
-      setComparisons(cmpRes || []);
-      setProposals(propRes || []);
+      ];
+      if (canViewTracker) {
+        const params = new URLSearchParams();
+        params.set('filter_mode', trackerFilter || 'all');
+        if (trackerSearch.trim()) params.set('search', trackerSearch.trim());
+        requests.push(apiRequest<any>(`/lifecycle/server-item-tracker?${params.toString()}`));
+      }
+      const results = await Promise.all(requests);
+      setMovementSummary(results[0].summary || {});
+      setMovements(results[0].items || []);
+      setComparisons(results[1] || []);
+      setProposals(results[2] || []);
+      if (canViewTracker && results[3]) {
+        setTrackerSummary(results[3].summary || {});
+        setTrackerPurchases(results[3].purchase_requests || []);
+        setTrackerItems(results[3].items || []);
+      }
     } catch (err) {
       console.error(err);
     } finally {
@@ -342,9 +392,9 @@ export const LifecyclePage: React.FC = () => {
       {/* Page Header */}
       <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-navy-900">Equipment Tracking, Cost Comparison & Funding Proposals</h2>
+          <h2 className="text-xl font-bold text-navy-900">Equipment Tracking, Store Item Analytics & Funding Proposals</h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Track technician/service-centre handovers, overdue returns, repair vs new purchase cost analysis, and Principal funding approvals.
+            Monitor purchased vs pending items, used vs unused stock, company &amp; warranty status, repair counts, changed parts, non-working parts, handovers, and Principal funding proposals.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -383,7 +433,23 @@ export const LifecyclePage: React.FC = () => {
       </div>
 
       {/* Sub-Tabs */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className={`grid grid-cols-1 ${canViewTracker ? 'md:grid-cols-4' : 'md:grid-cols-3'} gap-3`}>
+        {canViewTracker && (
+          <button
+            onClick={() => setTab('tracker')}
+            className={`p-3.5 rounded-2xl border-2 text-left flex items-center justify-between transition ${tab === 'tracker' ? 'bg-indigo-50 border-indigo-400' : 'bg-white border-slate-200'}`}
+          >
+            <div className="flex items-center space-x-2.5">
+              <PackageCheck className="h-5 w-5 text-indigo-600" />
+              <div>
+                <div className="text-xs font-bold text-slate-900">Store Purchase &amp; Item Tracker</div>
+                <div className="text-[11px] text-slate-500">Used vs Unused, Repaired &amp; Faulty Parts</div>
+              </div>
+            </div>
+            <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-800">{trackerSummary.total_assets || 0}</span>
+          </button>
+        )}
+
         <button
           onClick={() => setTab('movements')}
           className={`p-3.5 rounded-2xl border-2 text-left flex items-center justify-between transition ${tab === 'movements' ? 'bg-blue-50 border-blue-400' : 'bg-white border-slate-200'}`}
@@ -391,8 +457,8 @@ export const LifecyclePage: React.FC = () => {
           <div className="flex items-center space-x-2.5">
             <Truck className="h-5 w-5 text-blue-600" />
             <div>
-              <div className="text-xs font-bold text-slate-900">1. Equipment Movement & Return Tracking</div>
-              <div className="text-[11px] text-slate-500">Handovers, Service Stages & Overdue Alerts</div>
+              <div className="text-xs font-bold text-slate-900">Equipment Movement &amp; Returns</div>
+              <div className="text-[11px] text-slate-500">Handovers, Service Stages &amp; Overdue</div>
             </div>
           </div>
           <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800">{movements.length}</span>
@@ -405,8 +471,8 @@ export const LifecyclePage: React.FC = () => {
           <div className="flex items-center space-x-2.5">
             <Scale className="h-5 w-5 text-cyan-600" />
             <div>
-              <div className="text-xs font-bold text-slate-900">2. Repair vs New Cost Comparison</div>
-              <div className="text-[11px] text-slate-500">Side-by-side Financial & Life Justification</div>
+              <div className="text-xs font-bold text-slate-900">Repair vs New Cost Comparison</div>
+              <div className="text-[11px] text-slate-500">Side-by-side Financial Justification</div>
             </div>
           </div>
           <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-cyan-100 text-cyan-800">{comparisons.length}</span>
@@ -419,13 +485,374 @@ export const LifecyclePage: React.FC = () => {
           <div className="flex items-center space-x-2.5">
             <Landmark className="h-5 w-5 text-emerald-600" />
             <div>
-              <div className="text-xs font-bold text-slate-900">3. Principal Funding Proposals</div>
-              <div className="text-[11px] text-slate-500">Approval Decisions & Financial Execution</div>
+              <div className="text-xs font-bold text-slate-900">Principal Funding Proposals</div>
+              <div className="text-[11px] text-slate-500">Sanctions &amp; Execution</div>
             </div>
           </div>
           <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">{proposals.length}</span>
         </button>
       </div>
+
+      {/* ================================================================ */}
+      {/* TAB 0: SERVER PURCHASE USAGE, REPAIRED PARTS & ITEM TRACKER      */}
+      {/* ================================================================ */}
+      {tab === 'tracker' && canViewTracker && (
+        <div className="space-y-4">
+          {/* Top Summary Analytics Answering Server Questions */}
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+            {/* Already Purchased + Out of Purchased Split */}
+            <div className="bg-white p-4 rounded-2xl border border-indigo-200 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-indigo-800 uppercase">Already Purchased</span>
+                <ShoppingCart className="h-4 w-4 text-indigo-600" />
+              </div>
+              <div className="text-2xl font-black text-navy-900">
+                {trackerSummary.purchased_requests_count || 0} POs{' '}
+                <span className="text-sm font-bold text-slate-500">
+                  ({trackerSummary.purchased_units_received || 0}/{trackerSummary.purchased_units_ordered || 0} units recd)
+                </span>
+              </div>
+              <div className="pt-1 border-t border-slate-100 flex flex-wrap gap-1.5 text-[11px]">
+                <button
+                  onClick={() => setTrackerFilter('purchased_used')}
+                  className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold hover:opacity-80"
+                >
+                  Purchased Used: {trackerSummary.purchased_used_count || 0}
+                </button>
+                <button
+                  onClick={() => setTrackerFilter('purchased_unused')}
+                  className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold hover:opacity-80"
+                >
+                  Purchased Not Used: {trackerSummary.purchased_unused_count || 0}
+                </button>
+              </div>
+            </div>
+
+            {/* Should Purchase */}
+            <div className="bg-white p-4 rounded-2xl border border-amber-200 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-amber-800 uppercase">Should Purchase / Pending</span>
+                <AlertTriangle className="h-4 w-4 text-amber-600" />
+              </div>
+              <div className="text-2xl font-black text-amber-800">
+                {trackerSummary.to_purchase_requests_count || 0} Requests{' '}
+                <span className="text-sm font-bold text-slate-500">
+                  ({trackerSummary.to_purchase_units_count || 0} units)
+                </span>
+              </div>
+              <div className="pt-1 border-t border-slate-100 flex flex-wrap gap-1.5 text-[11px] text-slate-600">
+                <span>In Transit: <strong>{trackerSummary.ordered_awaiting_delivery_units || 0}</strong></span>
+                <span>•</span>
+                <span>Need Replacement: <strong>{trackerSummary.replacement_needed_assets_count || 0}</strong></span>
+              </div>
+            </div>
+
+            {/* Used vs Not Used Overall */}
+            <div className="bg-white p-4 rounded-2xl border border-cyan-200 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-cyan-800 uppercase">Used vs Not Used (Total Stock)</span>
+                <PackageCheck className="h-4 w-4 text-cyan-600" />
+              </div>
+              <div className="flex items-baseline gap-3">
+                <div>
+                  <span className="text-2xl font-black text-emerald-700">{trackerSummary.used_assets_count || 0}</span>
+                  <span className="text-[11px] text-slate-500 ml-1">Used</span>
+                </div>
+                <span className="text-slate-300">/</span>
+                <div>
+                  <span className="text-2xl font-black text-amber-700">{trackerSummary.unused_assets_count || 0}</span>
+                  <span className="text-[11px] text-slate-500 ml-1">Not Used</span>
+                </div>
+              </div>
+              <div className="pt-1 border-t border-slate-100 flex gap-1.5 text-[11px]">
+                <button
+                  onClick={() => setTrackerFilter('used')}
+                  className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-semibold hover:opacity-80"
+                >
+                  Filter Used
+                </button>
+                <button
+                  onClick={() => setTrackerFilter('unused')}
+                  className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold hover:opacity-80"
+                >
+                  Filter Not Used
+                </button>
+              </div>
+            </div>
+
+            {/* Repaired vs Still Needs Repair */}
+            <div className="bg-white p-4 rounded-2xl border border-rose-200 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-rose-800 uppercase">Repaired vs Need Repair</span>
+                <Wrench className="h-4 w-4 text-rose-600" />
+              </div>
+              <div className="flex items-baseline gap-3">
+                <div>
+                  <span className="text-2xl font-black text-indigo-800">{trackerSummary.repaired_items_count || 0}</span>
+                  <span className="text-[11px] text-slate-500 ml-1">Repaired ({trackerSummary.total_repairs_completed || 0}×)</span>
+                </div>
+                <span className="text-slate-300">/</span>
+                <div>
+                  <span className="text-2xl font-black text-rose-700">{trackerSummary.needs_repair_count || 0}</span>
+                  <span className="text-[11px] text-slate-500 ml-1">Need Repair</span>
+                </div>
+              </div>
+              <div className="pt-1 border-t border-slate-100 flex flex-wrap gap-2 text-[11px] text-slate-600">
+                <span>Parts Changed: <strong>{trackerSummary.total_parts_changed || 0}</strong></span>
+                <span>•</span>
+                <span>Warranty Active: <strong>{trackerSummary.under_warranty_count || 0}</strong></span>
+              </div>
+            </div>
+          </div>
+
+          {/* Purchase Requests Usage Breakdown (Purchased Items: Used vs Not Used) */}
+          {trackerPurchases.length > 0 && (
+            <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+              <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                <div className="text-xs font-bold text-navy-900">
+                  Purchase Orders &amp; Store Utilization Breakdown (Purchased → Used vs Still Not Used)
+                </div>
+                <span className="text-[11px] text-slate-500">{trackerPurchases.length} Purchase Record(s)</span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                      <th className="py-2.5 px-4">Request / PO #</th>
+                      <th className="py-2.5 px-4">Purchased Item &amp; Company</th>
+                      <th className="py-2.5 px-4">Order Status</th>
+                      <th className="py-2.5 px-4">Qty (Ordered / Recd / Pending)</th>
+                      <th className="py-2.5 px-4">In Purchased: Used vs Not Used</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {trackerPurchases.map((pr) => (
+                      <tr key={pr.id} className="hover:bg-slate-50">
+                        <td className="py-2.5 px-4 font-mono">
+                          <div className="font-bold text-navy-900">{pr.request_number}</div>
+                          {pr.po_number && <div className="text-[10px] text-indigo-700">{pr.po_number}</div>}
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <div className="font-bold text-slate-900">{pr.item_name}</div>
+                          <div className="text-[10px] text-slate-500">{pr.supplier_name} • {pr.lab_name}</div>
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            ['Received', 'Procured', 'Closed'].includes(pr.status)
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : ['Ordered', 'Partially Received'].includes(pr.status)
+                              ? 'bg-blue-100 text-blue-800'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}>
+                            {pr.status}
+                          </span>
+                          {pr.delivery_status && (
+                            <div className="text-[10px] text-slate-500 mt-0.5">{pr.delivery_status}</div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4 font-semibold">
+                          {pr.quantity} Ord / {pr.quantity_received} Recd / {pr.quantity_outstanding} Pending
+                        </td>
+                        <td className="py-2.5 px-4">
+                          {pr.tracked_assets_count > 0 ? (
+                            <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                                {pr.used_count} Used in Lab
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                                {pr.unused_count} Not Used (In Store)
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-[10px] text-slate-500">
+                              {['Received', 'Procured', 'Closed'].includes(pr.status)
+                                ? 'Received — link unit asset to track deployment'
+                                : 'Awaiting Receipt'}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Filter & Search Bar for Per-Item Inspector */}
+          <div className="bg-white p-3.5 rounded-2xl border border-slate-200 space-y-3">
+            <div className="flex flex-col md:flex-row gap-2.5 md:items-center justify-between">
+              <div className="relative flex-1 max-w-md">
+                <Search className="h-4 w-4 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={trackerSearch}
+                  onChange={(e) => setTrackerSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') loadTrackerData();
+                  }}
+                  placeholder="Search item ID, name, company, PO#, repaired part, or faulty part..."
+                  className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-xl text-xs"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => loadTrackerData()}
+                  className="px-3.5 py-2 bg-navy-900 text-white rounded-xl text-xs font-semibold"
+                >
+                  Search
+                </button>
+                {(trackerFilter !== 'all' || trackerSearch.trim() !== '') && (
+                  <button
+                    onClick={() => {
+                      setTrackerFilter('all');
+                      setTrackerSearch('');
+                      loadTrackerData('');
+                    }}
+                    className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold"
+                  >
+                    Reset Filters
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 text-[11px]">
+              {[
+                { key: 'all', label: `All Items (${trackerSummary.total_assets || 0})` },
+                { key: 'purchased_unused', label: `Purchased & Not Used (${trackerSummary.purchased_unused_count || 0})` },
+                { key: 'purchased_used', label: `Purchased & Used (${trackerSummary.purchased_used_count || 0})` },
+                { key: 'unused', label: `All Not Used / Store (${trackerSummary.unused_assets_count || 0})` },
+                { key: 'used', label: `All Used in Labs (${trackerSummary.used_assets_count || 0})` },
+                { key: 'needs_repair', label: `Still Needs Repair (${trackerSummary.needs_repair_count || 0})` },
+                { key: 'repaired', label: `Repaired History (${trackerSummary.repaired_items_count || 0})` },
+                { key: 'under_warranty', label: `Under Warranty (${trackerSummary.under_warranty_count || 0})` },
+              ].map((f) => (
+                <button
+                  key={f.key}
+                  onClick={() => setTrackerFilter(f.key)}
+                  className={`px-2.5 py-1 rounded-full font-semibold border transition ${
+                    trackerFilter === f.key
+                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Per-Item Lifecycle, Company, Warranty & Parts Table */}
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+            {trackerItems.length === 0 ? (
+              <div className="p-10 text-center text-xs text-slate-500">No items match your current filter criteria.</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                      <th className="py-3 px-4">Equipment Item</th>
+                      <th className="py-3 px-4">Used / Not Used &amp; PO</th>
+                      <th className="py-3 px-4">Company &amp; Warranty</th>
+                      <th className="py-3 px-4">Repaired &amp; Changed Count</th>
+                      <th className="py-3 px-4">Repaired Part(s)</th>
+                      <th className="py-3 px-4">Which Part Is Not Working</th>
+                      <th className="py-3 px-4 text-right">Details</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {trackerItems.map((it) => (
+                      <tr key={it.id} className={it.needs_repair ? 'bg-rose-50/40' : it.is_unused ? 'bg-amber-50/40' : 'hover:bg-slate-50'}>
+                        <td className="py-3 px-4">
+                          <div className="font-bold text-slate-900">{it.name}</div>
+                          <div className="text-[10px] font-mono text-slate-500">{it.asset_id}</div>
+                          <div className="text-[10px] text-slate-500">{it.lab_name}</div>
+                        </td>
+                        <td className="py-3 px-4 space-y-1">
+                          <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            it.is_unused ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
+                          }`}>
+                            {it.usage_status}
+                          </span>
+                          {it.purchase_ref && (
+                            <div className="text-[10px] font-mono text-indigo-700">{it.purchase_ref}</div>
+                          )}
+                          <div className="text-[10px] text-slate-500">{it.location_status}</div>
+                        </td>
+                        <td className="py-3 px-4 space-y-1">
+                          <div className="font-bold text-slate-900">{it.company}</div>
+                          <div className="text-[10px] text-slate-500">Supplier: {it.supplier_name}</div>
+                          <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            it.warranty_status === 'Active'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : it.warranty_status === 'Expiring Soon'
+                              ? 'bg-amber-100 text-amber-800'
+                              : it.warranty_status === 'Expired'
+                              ? 'bg-rose-100 text-rose-800'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}>
+                            Warranty: {it.warranty_status}
+                            {it.remaining_warranty_days !== null && it.remaining_warranty_days >= 0 ? ` (${it.remaining_warranty_days}d)` : ''}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 space-y-1">
+                          <div className="font-bold text-navy-900">
+                            Repaired: {it.repair_count}×
+                          </div>
+                          <div className="text-[10px] text-slate-600">
+                            Parts Changed: <strong>{it.parts_changed_count}×</strong> • Replaced: <strong>{it.replacement_count}×</strong>
+                          </div>
+                          {it.location_changes_count > 0 && (
+                            <div className="text-[10px] text-slate-500">Relocated: {it.location_changes_count}×</div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 max-w-[200px]">
+                          {it.repaired_parts?.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {it.repaired_parts.map((rp: any, idx: number) => (
+                                <span key={idx} className="px-2 py-0.5 bg-blue-50 border border-blue-200 text-blue-900 rounded-md text-[10px] font-semibold">
+                                  {rp.part_name}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="text-[10px] text-slate-400">None recorded</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 max-w-[220px]">
+                          {it.non_working_parts?.length > 0 ? (
+                            <div className="space-y-1">
+                              {it.non_working_parts.map((np: any, idx: number) => (
+                                <div key={idx} className="p-1.5 bg-rose-50 border border-rose-200 rounded-lg text-[10px] text-rose-900">
+                                  <div className="font-bold">{np.part_issue}</div>
+                                  <div className="text-rose-700">{np.details}</div>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="inline-flex items-center text-[10px] font-bold text-emerald-700">
+                              <CheckCircle2 className="h-3 w-3 mr-1" />All Parts Working
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <button
+                            onClick={() => setSelectedTrackedItem(it)}
+                            className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-[11px] font-semibold"
+                          >
+                            <Eye className="h-3 w-3 inline mr-1" />Inspect
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ================================================================ */}
       {/* TAB 1: EQUIPMENT MOVEMENT & OVERDUE RETURN TRACKING              */}
@@ -995,6 +1422,125 @@ export const LifecyclePage: React.FC = () => {
                 <button type="submit" className="px-4 py-2 bg-emerald-700 text-white rounded-xl font-semibold">Confirm Execution</button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: SERVER FULL ITEM TRACKER INSPECTOR */}
+      {selectedTrackedItem && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden border border-slate-200 max-h-[88vh] flex flex-col">
+            <div className="bg-navy-900 text-white p-4 flex justify-between items-center">
+              <div>
+                <h3 className="font-semibold text-sm">{selectedTrackedItem.name}</h3>
+                <div className="text-[11px] text-slate-300 font-mono">
+                  {selectedTrackedItem.asset_id} • {selectedTrackedItem.lab_name}
+                </div>
+              </div>
+              <button onClick={() => setSelectedTrackedItem(null)}><X className="h-5 w-5" /></button>
+            </div>
+            <div className="p-5 overflow-y-auto space-y-4 text-xs">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-[10px] text-slate-500">Usage Status</div>
+                  <div className="font-bold text-navy-900 mt-0.5">{selectedTrackedItem.usage_status}</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-[10px] text-slate-500">Company / Brand</div>
+                  <div className="font-bold text-navy-900 mt-0.5">{selectedTrackedItem.company}</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-[10px] text-slate-500">Times Repaired</div>
+                  <div className="font-bold text-navy-900 mt-0.5">{selectedTrackedItem.repair_count} time(s)</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-[10px] text-slate-500">Changed / Replaced</div>
+                  <div className="font-bold text-navy-900 mt-0.5">
+                    {selectedTrackedItem.parts_changed_count} parts • {selectedTrackedItem.replacement_count} repl
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl space-y-1">
+                  <div className="font-bold text-blue-900">Purchase, Company &amp; Service Centre</div>
+                  <div>PO / Invoice Ref: <strong>{selectedTrackedItem.purchase_ref || 'Not Recorded'}</strong></div>
+                  <div>Supplier: <strong>{selectedTrackedItem.supplier_name}</strong></div>
+                  {selectedTrackedItem.supplier_phone && <div>Phone: {selectedTrackedItem.supplier_phone}</div>}
+                  {selectedTrackedItem.purchase_cost != null && (
+                    <div>Cost: <strong>₹{Number(selectedTrackedItem.purchase_cost).toLocaleString()}</strong></div>
+                  )}
+                  {selectedTrackedItem.service_centre_details && (
+                    <div>Service Centre: {selectedTrackedItem.service_centre_details}</div>
+                  )}
+                </div>
+
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl space-y-1">
+                  <div className="font-bold text-emerald-900">Warranty &amp; Guarantee Coverage</div>
+                  <div>Warranty Status: <strong>{selectedTrackedItem.warranty_status}</strong></div>
+                  <div>Warranty Duration: {selectedTrackedItem.warranty_duration || 'Not Recorded'}</div>
+                  <div>Guarantee Status: <strong>{selectedTrackedItem.guarantee_status}</strong></div>
+                  <div>Guarantee Duration: {selectedTrackedItem.guarantee_duration || 'Not Recorded'}</div>
+                </div>
+              </div>
+
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl space-y-1.5">
+                <div className="font-bold text-rose-900">Which Part Is Not Working Currently</div>
+                {selectedTrackedItem.non_working_parts?.length > 0 ? (
+                  selectedTrackedItem.non_working_parts.map((np: any, idx: number) => (
+                    <div key={idx} className="p-2 bg-white rounded-lg border border-rose-200">
+                      <div className="font-bold text-rose-900">[{np.fault_number}] {np.part_issue} ({np.status})</div>
+                      <div className="text-rose-700 mt-0.5">{np.details}</div>
+                    </div>
+                  ))
+                ) : (
+                  <div className="text-emerald-800 font-semibold">No non-working parts reported — equipment fully operational.</div>
+                )}
+              </div>
+
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
+                <div className="font-bold text-navy-900">Repaired &amp; Replaced Parts History</div>
+                {selectedTrackedItem.repaired_parts?.length > 0 ? (
+                  selectedTrackedItem.repaired_parts.map((rp: any, idx: number) => (
+                    <div key={idx} className="p-2 bg-white rounded-lg border border-slate-200 flex justify-between items-center">
+                      <div>
+                        <div className="font-bold text-slate-900">{rp.part_name} (Qty: {rp.quantity || 1})</div>
+                        <div className="text-[10px] text-slate-500">
+                          Ref: {rp.source} {rp.part_number ? `• Part# ${rp.part_number}` : ''}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="font-bold text-navy-900">₹{(rp.unit_cost || 0).toLocaleString()}</div>
+                        <div className="text-[10px] text-slate-400">
+                          {rp.date ? new Date(rp.date).toLocaleDateString() : ''}
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <div className="text-slate-500">No part replacements or repairs logged yet.</div>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  onClick={() => {
+                    const id = selectedTrackedItem.id;
+                    setSelectedTrackedItem(null);
+                    handleViewTimeline(id);
+                  }}
+                  className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-semibold"
+                >
+                  <History className="h-3.5 w-3.5 inline mr-1" />View Chronological Timeline
+                </button>
+                <button
+                  onClick={() => setSelectedTrackedItem(null)}
+                  className="px-4 py-2 bg-navy-900 text-white rounded-xl font-semibold"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

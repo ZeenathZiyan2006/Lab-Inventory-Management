@@ -242,6 +242,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate, onOpen
                 <span>QR Scanner</span>
               </button>
 
+              {user?.role === 'SERVER' && (
+                <button
+                  onClick={() => {
+                    triggerSelectionGreeting('Opening Item Tracker!');
+                    onNavigate('lifecycle');
+                  }}
+                  className="flex items-center space-x-1.5 px-3.5 py-1.5 rounded-2xl bg-[#071D3B]/90 hover:bg-[#0B2B56] text-cyan-300 text-xs font-bold border border-cyan-400 shadow-[0_0_12px_rgba(0,240,255,0.35)] transition active:scale-95"
+                >
+                  <Box className="h-4 w-4 text-cyan-300 drop-shadow-[0_0_4px_#00F0FF]" />
+                  <span>Store Item Tracker</span>
+                </button>
+              )}
+
               {(user?.role === 'LAB_INSTRUCTOR' || user?.role === 'SERVER') && (
                 <button
                   onClick={() => {

@@ -8,8 +8,9 @@ from sqlalchemy import desc
 from app.core.database import get_db
 from app.core.permissions import get_current_user, require_roles, verify_lab_access
 from app.models.models import (
-    Asset, AssetStatus, User, UserRole, FaultReport, RepairJob, Laboratory,
-    InventoryHistory, TransferRequest, EWasteItem,
+    Asset, AssetStatus, User, UserRole, FaultReport, FaultStatus, RepairJob, RepairPartItem,
+    AssetTelemetry, Laboratory, InventoryHistory, TransferRequest, EWasteItem,
+    PurchaseRequest, PurchaseStatus, PurchaseRequestType, GoodsReceiptRecord,
     RepairPurchaseComparison, FundingProposal, EquipmentMovement, EquipmentMovementUpdate,
 )
 from app.schemas.schemas import (
@@ -850,3 +851,595 @@ def get_asset_chronological_timeline(
 
     events.sort(key=lambda e: e["timestamp"] or "", reverse=True)
     return {"asset_id": asset.id, "asset_code": asset.asset_id, "asset_name": asset.name, "events": events}
+
+
+def _compute_tracker_coverage(available: Optional[bool], end_date: Optional[datetime], label: str) -> dict:
+    if available is False:
+        return {"status": f"No {label}", "days": None, "expiring_soon": False}
+    if not end_date:
+        return {"status": "Not Recorded", "days": None, "expiring_soon": False}
+    delta_days = (end_date - datetime.utcnow()).days
+    if delta_days < 0:
+        return {"status": "Expired", "days": delta_days, "expiring_soon": False}
+    if delta_days <= 30:
+        return {"status": "Expiring Soon", "days": delta_days, "expiring_soon": True}
+    return {"status": "Active", "days": delta_days, "expiring_soon": False}
+
+
+def _is_asset_unused_in_store(asset: Asset) -> bool:
+    loc = (asset.location_status or "").strip().lower()
+    cust = (asset.current_custodian or "").strip().lower()
+    spot = (asset.location_in_lab or "").strip().lower()
+    unused_loc_keywords = (
+        "available in store",
+        "stored in central store",
+        "central store",
+        "not used",
+        "unused",
+        "delivered to institution",
+        "awaiting inspection",
+        "inspection completed",
+        "installation pending",
+    )
+    if any(k in loc for k in unused_loc_keywords):
+        return True
+    if "central store" in cust or "store stock" in cust:
+        return True
+    if "central store" in spot or "store reserve" in spot:
+        return True
+    return False
+
+
+@router.get("/server-item-tracker")
+def get_server_item_lifecycle_tracker(
+    filter_mode: Optional[str] = Query(
+        "all",
+        description="Filter: all | used | unused | purchased | purchased_used | purchased_unused | needs_repair | repaired | under_warranty",
+    ),
+    search: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles([UserRole.SERVER, UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL])
+    ),
+):
+    """
+    Comprehensive Server / Store In-charge Purchase Usage, Repair & Replacement Item Tracker:
+    - How many items already purchased vs should purchase
+    - Out of purchased items & overall items: how many used vs still not used (in store)
+    - How many repaired vs still need repair
+    - Per-item details: company/brand/supplier, warranty status, repair count, parts changed / replacements,
+      what part was repaired, and what part is currently not working.
+    """
+    _deny_external_hod(current_user)
+
+    assets = (
+        db.query(Asset)
+        .filter(Asset.is_active == True, Asset.status != AssetStatus.RETIRED)
+        .order_by(Asset.id.asc())
+        .all()
+    )
+    retired_assets_count = (
+        db.query(Asset)
+        .filter((Asset.is_active == False) | (Asset.status == AssetStatus.RETIRED))
+        .count()
+    )
+    purchase_requests = db.query(PurchaseRequest).order_by(desc(PurchaseRequest.created_at)).all()
+    all_faults = db.query(FaultReport).order_by(desc(FaultReport.created_at)).all()
+    all_movements = db.query(EquipmentMovement).order_by(desc(EquipmentMovement.handover_at)).all()
+    all_history = db.query(InventoryHistory).order_by(desc(InventoryHistory.timestamp)).all()
+    all_transfers = db.query(TransferRequest).order_by(desc(TransferRequest.created_at)).all()
+    all_telemetry = db.query(AssetTelemetry).all()
+
+    faults_by_asset = {}
+    for f in all_faults:
+        if f.asset_id:
+            faults_by_asset.setdefault(f.asset_id, []).append(f)
+
+    movements_by_asset = {}
+    for m in all_movements:
+        if m.asset_id:
+            movements_by_asset.setdefault(m.asset_id, []).append(m)
+
+    history_by_asset = {}
+    for h in all_history:
+        if h.asset_id:
+            history_by_asset.setdefault(h.asset_id, []).append(h)
+
+    transfers_by_asset = {}
+    for t in all_transfers:
+        if t.asset_id:
+            transfers_by_asset.setdefault(t.asset_id, []).append(t)
+
+    telemetry_by_asset = {t.asset_id: t for t in all_telemetry if t.asset_id}
+
+    purchases_by_asset = {}
+    purchased_statuses = {
+        PurchaseStatus.ORDERED,
+        PurchaseStatus.PARTIALLY_RECEIVED,
+        PurchaseStatus.RECEIVED,
+        PurchaseStatus.PROCURED,
+        PurchaseStatus.CLOSED,
+    }
+    to_purchase_statuses = {
+        PurchaseStatus.DRAFT,
+        PurchaseStatus.SUBMITTED,
+        PurchaseStatus.PENDING_APPROVAL,
+        PurchaseStatus.UNDER_REVIEW,
+        PurchaseStatus.MORE_INFO_REQUESTED,
+        PurchaseStatus.APPROVED,
+        PurchaseStatus.AWAITING_PROCUREMENT,
+    }
+    for pr in purchase_requests:
+        if pr.linked_asset_id:
+            purchases_by_asset.setdefault(pr.linked_asset_id, []).append(pr)
+
+    # Pre-index assets by PO / Purchase Reference for matching PurchaseRequests -> Asset Usage
+    assets_by_po = {}
+    assets_by_pr_num = {}
+    for a in assets:
+        if a.po_or_invoice_number:
+            assets_by_po.setdefault(a.po_or_invoice_number.strip(), []).append(a)
+        if a.purchase_ref_number:
+            assets_by_pr_num.setdefault(a.purchase_ref_number.strip(), []).append(a)
+
+    all_tracked_items = []
+
+    used_assets_count = 0
+    unused_assets_count = 0
+    purchased_assets_total = 0
+    purchased_used_count = 0
+    purchased_unused_count = 0
+    purchased_in_repair_count = 0
+    repaired_items_count = 0
+    total_repairs_completed = 0
+    needs_repair_count = 0
+    under_warranty_count = 0
+    total_parts_changed = 0
+    total_replacements_changed = 0
+
+    completed_fault_statuses = {
+        FaultStatus.RESOLVED,
+        FaultStatus.CLOSED,
+        FaultStatus.AWAITING_VERIFICATION,
+    }
+    open_fault_exclusions = {
+        FaultStatus.RESOLVED,
+        FaultStatus.CLOSED,
+        FaultStatus.REJECTED,
+    }
+
+    for asset in assets:
+        asset_faults = faults_by_asset.get(asset.id, [])
+        asset_movements = movements_by_asset.get(asset.id, [])
+        asset_history = history_by_asset.get(asset.id, [])
+        asset_transfers = transfers_by_asset.get(asset.id, [])
+        asset_prs = purchases_by_asset.get(asset.id, [])
+        telemetry = telemetry_by_asset.get(asset.id)
+
+        is_unused = _is_asset_unused_in_store(asset)
+        usage_status = "Not Used (In Store)" if is_unused else "Used (In Lab)"
+        if is_unused:
+            unused_assets_count += 1
+        else:
+            used_assets_count += 1
+
+        # Determine if tied to a tracked purchase / PO / invoice
+        has_po_pr_link = bool(
+            asset.po_or_invoice_number
+            or asset.purchase_ref_number
+            or any(pr.status in purchased_statuses or (pr.quantity_received or 0) > 0 for pr in asset_prs)
+        )
+        purchase_ref = (
+            asset.po_or_invoice_number
+            or asset.purchase_ref_number
+            or next(
+                (pr.po_number or pr.request_number for pr in asset_prs if pr.po_number or pr.request_number),
+                None,
+            )
+        )
+
+        # Warranty & Guarantee calculation
+        w_cov = _compute_tracker_coverage(asset.warranty_available, asset.warranty_expiry, "Warranty")
+        g_cov = _compute_tracker_coverage(asset.guarantee_available, asset.guarantee_end_date, "Guarantee")
+        if w_cov["status"] in ("Active", "Expiring Soon"):
+            under_warranty_count += 1
+
+        # Repairs completed & parts repaired/changed
+        repair_count = 0
+        counted_fault_ids = set()
+        repaired_parts = []
+        non_working_parts = []
+        parts_changed_count = 0
+        replacement_count = 0
+        repair_history_entries = []
+
+        for f in asset_faults:
+            rj = f.repair_job
+            f_is_done = (
+                f.status in completed_fault_statuses
+                or (rj is not None and (rj.is_verified or rj.completion_time is not None or rj.status in completed_fault_statuses))
+            )
+            f_is_open = f.status not in open_fault_exclusions
+
+            if f_is_done:
+                repair_count += 1
+                counted_fault_ids.add(f.id)
+                parts_for_this_repair = []
+                if rj and rj.parts_used:
+                    for p in rj.parts_used:
+                        qty = p.quantity or 1
+                        parts_changed_count += qty
+                        part_entry = {
+                            "part_name": p.part_name,
+                            "part_number": p.part_number,
+                            "quantity": qty,
+                            "unit_cost": p.unit_cost or 0.0,
+                            "source": f.report_number,
+                            "date": (p.created_at or rj.completion_time or f.created_at).isoformat()
+                            if (p.created_at or rj.completion_time or f.created_at)
+                            else None,
+                        }
+                        repaired_parts.append(part_entry)
+                        parts_for_this_repair.append(p.part_name)
+                elif rj and rj.work_performed:
+                    repaired_parts.append({
+                        "part_name": rj.work_performed,
+                        "part_number": None,
+                        "quantity": 1,
+                        "unit_cost": rj.repair_cost or 0.0,
+                        "source": f.report_number,
+                        "date": (rj.completion_time or f.created_at).isoformat()
+                        if (rj.completion_time or f.created_at)
+                        else None,
+                    })
+                    parts_for_this_repair.append(rj.work_performed)
+                repair_history_entries.append({
+                    "ref": f.report_number,
+                    "title": f.title or f.fault_category,
+                    "status": f.status.value if hasattr(f.status, "value") else str(f.status),
+                    "parts": parts_for_this_repair,
+                    "cost": rj.repair_cost if rj else 0.0,
+                    "date": (rj.completion_time or f.created_at).isoformat()
+                    if (rj and rj.completion_time) or f.created_at
+                    else None,
+                })
+
+            if rj and rj.replacement_recommended:
+                replacement_count += 1
+
+            if f_is_open:
+                detail_bits = [f.title or f.fault_category]
+                if rj and rj.parts_requested:
+                    detail_bits.append(f"Parts needed: {rj.parts_requested}")
+                elif rj and rj.unable_to_repair_reason:
+                    detail_bits.append(f"Blocked: {rj.unable_to_repair_reason}")
+                elif rj and rj.diagnosis:
+                    detail_bits.append(rj.diagnosis)
+                non_working_parts.append({
+                    "part_issue": f.title or f.fault_category,
+                    "fault_number": f.report_number,
+                    "status": f.status.value if hasattr(f.status, "value") else str(f.status),
+                    "details": " | ".join(detail_bits),
+                })
+
+        for m in asset_movements:
+            is_repair_mv = (
+                m.movement_type in ("Service Handover", "Warranty Service", "Paid Repair")
+                or m.fault_id is not None
+            )
+            if is_repair_mv and m.return_confirmed:
+                if m.fault_id is None or m.fault_id not in counted_fault_ids:
+                    repair_count += 1
+                    if m.fault_id:
+                        counted_fault_ids.add(m.fault_id)
+                    if m.work_completed:
+                        repaired_parts.append({
+                            "part_name": m.work_completed,
+                            "part_number": None,
+                            "quantity": 1,
+                            "unit_cost": m.actual_repair_cost or 0.0,
+                            "source": f"{m.tracking_id} ({m.movement_type})",
+                            "date": (m.actual_return_at or m.handover_at).isoformat()
+                            if (m.actual_return_at or m.handover_at)
+                            else None,
+                        })
+                        if "replac" in m.work_completed.lower():
+                            parts_changed_count += 1
+                    repair_history_entries.append({
+                        "ref": m.tracking_id,
+                        "title": m.handover_reason or m.movement_type,
+                        "status": f"Returned ({m.condition_after_return or 'Working'})",
+                        "parts": [m.work_completed] if m.work_completed else [],
+                        "cost": m.actual_repair_cost or 0.0,
+                        "date": (m.actual_return_at or m.handover_at).isoformat()
+                        if (m.actual_return_at or m.handover_at)
+                        else None,
+                    })
+            elif is_repair_mv and not m.return_confirmed:
+                if m.fault_id is None:
+                    non_working_parts.append({
+                        "part_issue": m.fault_description or m.handover_reason,
+                        "fault_number": m.tracking_id,
+                        "status": m.service_stage or m.status,
+                        "details": f"{m.movement_type} at {m.to_location}",
+                    })
+
+        if telemetry and telemetry.auto_detected_issue:
+            if telemetry.hardware_status in ("Warning", "Critical", "Offline"):
+                non_working_parts.append({
+                    "part_issue": telemetry.auto_detected_issue,
+                    "fault_number": "Telemetry",
+                    "status": telemetry.hardware_status,
+                    "details": f"Auto-detected issue ({telemetry.hardware_status})",
+                })
+
+        # Count replacements / changes
+        replacement_prs = [
+            pr for pr in asset_prs
+            if pr.request_type == PurchaseRequestType.REPLACEMENT and pr.status != PurchaseStatus.REJECTED
+        ]
+        replacement_count += len(replacement_prs)
+        for h in asset_history:
+            act = (h.action or "").lower()
+            rsn = (h.reason or "").lower()
+            if "replace" in act or "replaced" in rsn:
+                replacement_count += 1
+
+        location_changes_count = (
+            len(asset_transfers)
+            + sum(1 for m in asset_movements if m.movement_type == "Lab Transfer")
+            + sum(
+                1
+                for h in asset_history
+                if any(k in (h.action or "").lower() for k in ("relocat", "transfer", "shift"))
+            )
+        )
+
+        # Fallback if asset itself is flagged Damaged/Fault Reported/Under Repair without a detailed fault row
+        active_unreturned_mv = any(
+            (m.movement_type in ("Service Handover", "Warranty Service", "Paid Repair") or m.fault_id is not None)
+            and not m.return_confirmed
+            for m in asset_movements
+        )
+        asset_status_flagged = asset.status in (
+            AssetStatus.FAULT_REPORTED,
+            AssetStatus.DAMAGED,
+            AssetStatus.UNDER_REPAIR,
+            AssetStatus.REPLACEMENT_REQUESTED,
+        ) or (asset.condition or "") in (
+            "Not Working",
+            "Repair Required",
+            "Under Maintenance",
+            "Beyond Repair",
+        )
+        needs_repair = bool(non_working_parts or active_unreturned_mv or asset_status_flagged)
+        if needs_repair and not non_working_parts:
+            non_working_parts.append({
+                "part_issue": asset.condition or asset.status.value,
+                "fault_number": "Asset Status",
+                "status": asset.status.value,
+                "details": f"Condition flagged as {asset.condition or asset.status.value}",
+            })
+
+        if repair_count > 0:
+            repaired_items_count += 1
+            total_repairs_completed += repair_count
+        if needs_repair:
+            needs_repair_count += 1
+        total_parts_changed += parts_changed_count
+        total_replacements_changed += replacement_count
+
+        if has_po_pr_link:
+            purchased_assets_total += 1
+            if is_unused:
+                purchased_unused_count += 1
+            else:
+                purchased_used_count += 1
+            if needs_repair:
+                purchased_in_repair_count += 1
+
+        company_name = (
+            asset.brand
+            or asset.manufacturer
+            or asset.supplier_name
+            or "Not Recorded"
+        )
+
+        all_tracked_items.append({
+            "id": asset.id,
+            "asset_id": asset.asset_id,
+            "name": asset.name,
+            "category": asset.category,
+            "model": asset.model,
+            "serial_number": asset.serial_number,
+            "lab_id": asset.lab_id,
+            "lab_name": asset.laboratory.name if asset.laboratory else f"Lab {asset.lab_id}",
+            "location_in_lab": asset.location_in_lab,
+            "status": asset.status.value if hasattr(asset.status, "value") else str(asset.status),
+            "condition": asset.condition or (asset.status.value if hasattr(asset.status, "value") else str(asset.status)),
+            "location_status": asset.location_status or ("Available in Store" if is_unused else "Assigned to Laboratory"),
+            "current_custodian": asset.current_custodian,
+            "is_unused": is_unused,
+            "usage_status": usage_status,
+            "is_purchased_record": has_po_pr_link,
+            "purchase_ref": purchase_ref,
+            "purchase_date": asset.purchase_date.isoformat() if asset.purchase_date else None,
+            "purchase_cost": asset.total_purchase_cost or asset.purchase_cost,
+            "company": company_name,
+            "brand": asset.brand,
+            "manufacturer": asset.manufacturer,
+            "supplier_name": asset.supplier_name or "Not Recorded",
+            "supplier_contact_person": asset.supplier_contact_person,
+            "supplier_phone": asset.supplier_phone,
+            "service_centre_details": asset.service_centre_details,
+            "warranty_available": asset.warranty_available if asset.warranty_available is not None else bool(asset.warranty_expiry),
+            "warranty_status": w_cov["status"],
+            "warranty_duration": asset.warranty_duration,
+            "warranty_expiry": asset.warranty_expiry.isoformat() if asset.warranty_expiry else None,
+            "remaining_warranty_days": w_cov["days"],
+            "guarantee_available": asset.guarantee_available,
+            "guarantee_status": g_cov["status"],
+            "guarantee_duration": asset.guarantee_duration,
+            "guarantee_end_date": asset.guarantee_end_date.isoformat() if asset.guarantee_end_date else None,
+            "repair_count": repair_count,
+            "needs_repair": needs_repair,
+            "parts_changed_count": parts_changed_count,
+            "replacement_count": replacement_count,
+            "location_changes_count": location_changes_count,
+            "repaired_parts": repaired_parts,
+            "non_working_parts": non_working_parts,
+            "repair_history": repair_history_entries,
+        })
+
+    # Purchase Pipeline Summary (Already Purchased vs Should Purchase + Per-PO Used/Not Used breakdown)
+    purchased_requests = [
+        pr for pr in purchase_requests
+        if pr.status in purchased_statuses or (pr.quantity_received or 0) > 0
+    ]
+    to_purchase_requests = [
+        pr for pr in purchase_requests
+        if pr.status in to_purchase_statuses
+    ]
+
+    purchased_units_ordered = sum((pr.quantity or 0) for pr in purchased_requests)
+    purchased_units_received = sum(
+        (pr.quantity_received if (pr.quantity_received or 0) > 0 else (pr.quantity or 0 if pr.status in {PurchaseStatus.RECEIVED, PurchaseStatus.PROCURED, PurchaseStatus.CLOSED} else 0))
+        for pr in purchased_requests
+    )
+    ordered_awaiting_delivery_units = sum(
+        max(0, pr.quantity_outstanding if pr.quantity_outstanding is not None else (pr.quantity or 0) - (pr.quantity_received or 0))
+        for pr in purchased_requests
+        if pr.status in {PurchaseStatus.ORDERED, PurchaseStatus.PARTIALLY_RECEIVED}
+    )
+    to_purchase_units_count = sum(
+        max(0, pr.quantity_outstanding if pr.quantity_outstanding is not None else (pr.quantity or 0))
+        for pr in to_purchase_requests
+    )
+    replacement_needed_assets_count = sum(
+        1 for a in assets
+        if a.status == AssetStatus.REPLACEMENT_REQUESTED or (a.condition or "") == "Beyond Repair"
+    )
+
+    purchase_requests_summary = []
+    item_by_id = {item["id"]: item for item in all_tracked_items}
+    for pr in purchase_requests:
+        matched_asset_ids = set()
+        if pr.linked_asset_id and pr.linked_asset_id in item_by_id:
+            matched_asset_ids.add(pr.linked_asset_id)
+        if pr.po_number and pr.po_number.strip() in assets_by_po:
+            for a in assets_by_po[pr.po_number.strip()]:
+                matched_asset_ids.add(a.id)
+        if pr.request_number and pr.request_number.strip() in assets_by_pr_num:
+            for a in assets_by_pr_num[pr.request_number.strip()]:
+                matched_asset_ids.add(a.id)
+
+        matched_items = [item_by_id[aid] for aid in matched_asset_ids if aid in item_by_id]
+        pr_used = sum(1 for it in matched_items if not it["is_unused"])
+        pr_unused = sum(1 for it in matched_items if it["is_unused"])
+        pr_repaired = sum(1 for it in matched_items if it["repair_count"] > 0)
+        pr_needs_repair = sum(1 for it in matched_items if it["needs_repair"])
+
+        rec_qty = pr.quantity_received or (
+            pr.quantity if pr.status in {PurchaseStatus.RECEIVED, PurchaseStatus.PROCURED, PurchaseStatus.CLOSED} else 0
+        )
+        out_qty = (
+            pr.quantity_outstanding
+            if pr.quantity_outstanding is not None
+            else max(0, (pr.quantity or 0) - rec_qty)
+        )
+        purchase_requests_summary.append({
+            "id": pr.id,
+            "request_number": pr.request_number,
+            "request_type": pr.request_type.value if hasattr(pr.request_type, "value") else str(pr.request_type),
+            "item_name": pr.item_name,
+            "category": pr.category,
+            "lab_name": pr.laboratory.name if pr.laboratory else f"Lab {pr.lab_id}",
+            "supplier_name": pr.supplier_name or "Not Specified",
+            "po_number": pr.po_number,
+            "status": pr.status.value if hasattr(pr.status, "value") else str(pr.status),
+            "delivery_status": pr.delivery_status,
+            "quantity": pr.quantity or 0,
+            "quantity_received": rec_qty,
+            "quantity_outstanding": out_qty,
+            "tracked_assets_count": len(matched_items),
+            "used_count": pr_used,
+            "unused_count": pr_unused,
+            "repaired_count": pr_repaired,
+            "needs_repair_count": pr_needs_repair,
+            "estimated_total_cost": pr.ordered_cost or pr.estimated_total_cost or pr.estimated_cost,
+            "expected_delivery_date": pr.expected_delivery_date.isoformat() if pr.expected_delivery_date else None,
+        })
+
+    # Apply requested filter & search cleanly on items list
+    filtered_items = all_tracked_items
+    fm = (filter_mode or "all").strip().lower()
+    if fm == "used":
+        filtered_items = [i for i in filtered_items if not i["is_unused"]]
+    elif fm == "unused":
+        filtered_items = [i for i in filtered_items if i["is_unused"]]
+    elif fm == "purchased":
+        filtered_items = [i for i in filtered_items if i["is_purchased_record"]]
+    elif fm == "purchased_used":
+        filtered_items = [i for i in filtered_items if i["is_purchased_record"] and not i["is_unused"]]
+    elif fm == "purchased_unused":
+        filtered_items = [i for i in filtered_items if i["is_purchased_record"] and i["is_unused"]]
+    elif fm == "needs_repair":
+        filtered_items = [i for i in filtered_items if i["needs_repair"]]
+    elif fm == "repaired":
+        filtered_items = [i for i in filtered_items if i["repair_count"] > 0]
+    elif fm == "under_warranty":
+        filtered_items = [i for i in filtered_items if i["warranty_status"] in ("Active", "Expiring Soon")]
+
+    if search and search.strip():
+        q = search.strip().lower()
+        filtered_items = [
+            i for i in filtered_items
+            if q in (i["asset_id"] or "").lower()
+            or q in (i["name"] or "").lower()
+            or q in (i["company"] or "").lower()
+            or q in (i["supplier_name"] or "").lower()
+            or q in (i["lab_name"] or "").lower()
+            or q in (i["purchase_ref"] or "").lower()
+            or any(q in (rp.get("part_name") or "").lower() for rp in i["repaired_parts"])
+            or any(q in (np.get("part_issue") or "").lower() or q in (np.get("details") or "").lower() for np in i["non_working_parts"])
+        ]
+
+    # Sort items so items with repairs, non-working parts, unused store stock, or PO links surface first cleanly
+    filtered_items.sort(
+        key=lambda i: (
+            0 if (i["needs_repair"] or i["is_unused"] or i["repair_count"] > 0 or i["is_purchased_record"]) else 1,
+            -(1 if i["needs_repair"] else 0),
+            -(1 if i["is_unused"] else 0),
+            -i["repair_count"],
+            i["id"],
+        )
+    )
+
+    return {
+        "summary": {
+            "total_assets": len(assets),
+            "retired_assets_count": retired_assets_count,
+            "used_assets_count": used_assets_count,
+            "unused_assets_count": unused_assets_count,
+            "purchased_requests_count": len(purchased_requests),
+            "purchased_units_ordered": purchased_units_ordered,
+            "purchased_units_received": purchased_units_received,
+            "ordered_awaiting_delivery_units": ordered_awaiting_delivery_units,
+            "purchased_assets_total": purchased_assets_total,
+            "purchased_used_count": purchased_used_count,
+            "purchased_unused_count": purchased_unused_count,
+            "purchased_in_repair_count": purchased_in_repair_count,
+            "to_purchase_requests_count": len(to_purchase_requests),
+            "to_purchase_units_count": to_purchase_units_count,
+            "replacement_needed_assets_count": replacement_needed_assets_count,
+            "repaired_items_count": repaired_items_count,
+            "total_repairs_completed": total_repairs_completed,
+            "needs_repair_count": needs_repair_count,
+            "under_warranty_count": under_warranty_count,
+            "total_parts_changed": total_parts_changed,
+            "total_replacements_changed": total_replacements_changed,
+        },
+        "purchase_requests": purchase_requests_summary,
+        "total_filtered": len(filtered_items),
+        "items": filtered_items,
+    }
