@@ -24,7 +24,8 @@ import {
   ArrowRight,
   CheckCircle2,
   XCircle,
-  Info
+  Info,
+  Edit2
 } from 'lucide-react';
 
 export const FAULT_CATEGORIES = [
@@ -279,6 +280,35 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
   // --- Reject / Reopen State ---
   const [rejectReason, setRejectReason] = useState('');
   const [reopenReason, setReopenReason] = useState('');
+
+  // --- Edit Fault Modal State ---
+  const [editingFault, setEditingFault] = useState<FaultReport | null>(null);
+  const [edFaultTitle, setEdFaultTitle] = useState('');
+  const [edFaultCategory, setEdFaultCategory] = useState(FAULT_CATEGORIES[0]);
+  const [edFaultPriority, setEdFaultPriority] = useState('Medium');
+  const [edFaultCondition, setEdFaultCondition] = useState('Not Working');
+  const [edFaultDesc, setEdFaultDesc] = useState('');
+
+  const handleSaveFaultEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingFault) return;
+    try {
+      await apiRequest(`/faults/${editingFault.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          title: edFaultTitle.trim(),
+          fault_category: edFaultCategory,
+          priority: edFaultPriority,
+          condition_reported: edFaultCondition,
+          description: edFaultDesc.trim(),
+        }),
+      });
+      setEditingFault(null);
+      loadFaults();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
 
   // STRICT ROLE ENFORCEMENT: Only LAB_INSTRUCTOR and SERVER can report faults
   const canReportFault = user?.role === 'LAB_INSTRUCTOR' || user?.role === 'SERVER';
@@ -1191,11 +1221,29 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
                             setSelectedDetailFault(fault);
                           }
                         }}
-                        className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-medium transition"
+                        className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-lg text-[11px] font-medium transition"
                       >
                         <Eye className="h-3 w-3 inline mr-1" />
                         Details
                       </button>
+
+                      {/* Edit Open Fault Report (Instructor / Server / Admin) */}
+                      {(canReportFault || user?.role === 'ADMIN') && !['Resolved', 'Verified and Closed', 'Rejected'].includes(fault.status) && (
+                        <button
+                          onClick={() => {
+                            setEditingFault(fault);
+                            setEdFaultTitle(fault.title || '');
+                            setEdFaultCategory(fault.fault_category || FAULT_CATEGORIES[0]);
+                            setEdFaultPriority(fault.priority || 'Medium');
+                            setEdFaultCondition(fault.condition_reported || 'Not Working');
+                            setEdFaultDesc(fault.description || '');
+                          }}
+                          className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-lg text-[11px] font-semibold transition"
+                        >
+                          <Edit2 className="h-3 w-3 inline mr-1" />
+                          Edit
+                        </button>
+                      )}
 
                       {/* Instructor/Admin: Assign Technician */}
                       {isInstructorOrAdmin && (fault.status === 'Reported' || fault.status === 'Reviewed' || fault.status === 'Reopened') && (
@@ -2496,6 +2544,52 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
                 <button onClick={handleWarrantyRepairUpdate} className="px-4 py-2 bg-cyan-700 hover:bg-cyan-800 text-white rounded-xl font-semibold">Save Warranty/Service Update</button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT FAULT REPORT MODAL */}
+      {editingFault && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200">
+            <div className="bg-navy-900 text-white p-4 flex justify-between items-center">
+              <h3 className="font-semibold text-sm">Edit Fault Report: {editingFault.report_number}</h3>
+              <button onClick={() => setEditingFault(null)}><X className="h-5 w-5" /></button>
+            </div>
+            <form onSubmit={handleSaveFaultEdit} className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Fault Title *</label>
+                <input type="text" required value={edFaultTitle} onChange={(e) => setEdFaultTitle(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Category</label>
+                  <select value={edFaultCategory} onChange={(e) => setEdFaultCategory(e.target.value)} className="w-full px-2.5 py-2 border border-slate-300 rounded-xl">
+                    {FAULT_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Priority</label>
+                  <select value={edFaultPriority} onChange={(e) => setEdFaultPriority(e.target.value)} className="w-full px-2.5 py-2 border border-slate-300 rounded-xl">
+                    {FAULT_PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Condition</label>
+                  <select value={edFaultCondition} onChange={(e) => setEdFaultCondition(e.target.value)} className="w-full px-2.5 py-2 border border-slate-300 rounded-xl">
+                    {CONDITION_OPTIONS.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Description / Part Not Working *</label>
+                <textarea rows={3} required value={edFaultDesc} onChange={(e) => setEdFaultDesc(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              </div>
+              <div className="pt-2 flex justify-end gap-2">
+                <button type="button" onClick={() => setEditingFault(null)} className="px-4 py-2 bg-slate-100 rounded-xl font-semibold">Cancel</button>
+                <button type="submit" className="px-4 py-2 bg-navy-900 text-white rounded-xl font-semibold">Save Fault Changes</button>
+              </div>
+            </form>
           </div>
         </div>
       )}

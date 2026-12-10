@@ -20,6 +20,7 @@ import {
   X,
   Search,
   RefreshCw,
+  Edit2,
 } from 'lucide-react';
 
 export interface ExchangeMessageItem {
@@ -173,6 +174,38 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
   // Action Inputs in Detail Panel
   const [actionText, setActionText] = useState('');
   const [selectedInstructorId, setSelectedInstructorId] = useState<number>(0);
+
+  // Edit Exchange Modal
+  const [editingExchange, setEditingExchange] = useState<LabExchangeItem | null>(null);
+  const [edExEquip, setEdExEquip] = useState('');
+  const [edExQty, setEdExQty] = useState(1);
+  const [edExDate, setEdExDate] = useState('');
+  const [edExPurpose, setEdExPurpose] = useState('');
+  const [edExReason, setEdExReason] = useState('');
+  const [edExMessage, setEdExMessage] = useState('');
+
+  const handleSaveExchangeEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingExchange) return;
+    try {
+      const updated = await apiRequest<LabExchangeItem>(`/exchanges/${editingExchange.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          equipment_name: edExEquip.trim(),
+          quantity: Number(edExQty),
+          required_date: edExDate.trim(),
+          purpose: edExPurpose.trim() || undefined,
+          reason: edExReason.trim(),
+          additional_message: edExMessage.trim() || undefined,
+        }),
+      });
+      setEditingExchange(null);
+      setSelectedExchange(updated);
+      loadExchanges();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
   const [chatText, setChatText] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
@@ -630,7 +663,26 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
                       {selectedExchange.equipment_name} (Quantity: {selectedExchange.quantity})
                     </h3>
                   </div>
-                  {getStatusBadge(selectedExchange.status)}
+                  <div className="flex items-center space-x-2">
+                    {['New Request Received', 'Under HOD Review', 'Additional Information Required', 'Forwarded to Principal / Awaiting Decision'].includes(selectedExchange.status) &&
+                      (selectedExchange.sender_hod_id === user?.id || selectedExchange.our_hod_id === user?.id || selectedExchange.receiving_hod_id === user?.id || isController) && (
+                        <button
+                          onClick={() => {
+                            setEditingExchange(selectedExchange);
+                            setEdExEquip(selectedExchange.equipment_name || '');
+                            setEdExQty(selectedExchange.quantity || 1);
+                            setEdExDate(selectedExchange.required_date || '');
+                            setEdExPurpose(selectedExchange.purpose || '');
+                            setEdExReason(selectedExchange.reason || '');
+                            setEdExMessage(selectedExchange.additional_message || '');
+                          }}
+                          className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-[11px] font-semibold"
+                        >
+                          <Edit2 className="h-3 w-3 inline mr-1" />Edit Request
+                        </button>
+                      )}
+                    {getStatusBadge(selectedExchange.status)}
+                  </div>
                 </div>
 
                 {/* Full Origin & Routing Details (Preserved across all forwards!) */}
@@ -1237,6 +1289,51 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
               <div className="pt-2 flex justify-end space-x-2">
                 <button type="button" onClick={() => setShowExternalModal(false)} className="px-4 py-2 bg-slate-100 hover:bg-slate-200 rounded-xl font-semibold text-slate-700">Cancel</button>
                 <button type="submit" className="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white rounded-xl font-semibold">Send Request to Our HOD</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* EDIT EXCHANGE MODAL */}
+      {editingExchange && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full overflow-hidden border border-slate-200">
+            <div className="bg-navy-900 text-white p-4 flex justify-between items-center">
+              <h3 className="font-semibold text-sm">Edit Exchange Request: {editingExchange.request_number}</h3>
+              <button onClick={() => setEditingExchange(null)}><X className="h-5 w-5" /></button>
+            </div>
+            <form onSubmit={handleSaveExchangeEdit} className="p-5 space-y-3 text-xs">
+              <div className="grid grid-cols-3 gap-2">
+                <div className="col-span-2">
+                  <label className="block font-semibold text-slate-700 mb-1">Equipment Name *</label>
+                  <input type="text" required value={edExEquip} onChange={(e) => setEdExEquip(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Qty *</label>
+                  <input type="number" min={1} required value={edExQty} onChange={(e) => setEdExQty(Number(e.target.value))} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Required Date *</label>
+                  <input type="date" required value={edExDate} onChange={(e) => setEdExDate(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Purpose</label>
+                  <input type="text" value={edExPurpose} onChange={(e) => setEdExPurpose(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Reason *</label>
+                <textarea rows={2} required value={edExReason} onChange={(e) => setEdExReason(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Additional Message</label>
+                <textarea rows={2} value={edExMessage} onChange={(e) => setEdExMessage(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              </div>
+              <div className="pt-2 flex justify-end gap-2">
+                <button type="button" onClick={() => setEditingExchange(null)} className="px-4 py-2 bg-slate-100 rounded-xl font-semibold">Cancel</button>
+                <button type="submit" className="px-4 py-2 bg-navy-900 text-white rounded-xl font-semibold">Save Exchange Changes</button>
               </div>
             </form>
           </div>

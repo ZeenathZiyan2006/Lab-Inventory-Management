@@ -14,7 +14,7 @@ from app.models.models import (
     RepairPurchaseComparison, FundingProposal, EquipmentMovement, EquipmentMovementUpdate,
 )
 from app.schemas.schemas import (
-    ComparisonCreate, FundingProposalCreate, FundingPrincipalDecision,
+    ComparisonCreate, FundingProposalCreate, FundingProposalUpdate, FundingPrincipalDecision,
     FundingExecutePayload, MovementHandoverCreate, MovementStageUpdate, MovementConfirmReturn,
 )
 from app.services.audit_service import log_audit
@@ -307,6 +307,55 @@ def create_comparison(
     return _comparison_to_dict(comp)
 
 
+@router.put("/comparisons/{comparison_id}")
+def update_comparison(
+    comparison_id: int,
+    payload: ComparisonCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles([UserRole.SERVER, UserRole.ADMIN])),
+):
+    comp = db.query(RepairPurchaseComparison).filter(RepairPurchaseComparison.id == comparison_id).first()
+    if not comp:
+        raise HTTPException(status_code=404, detail="Cost comparison not found")
+
+    total_repair_cost = round(
+        (payload.current_repair_quotation or 0.0)
+        + (payload.spare_parts_cost or 0.0)
+        + (payload.service_charges or 0.0)
+        + (payload.transport_charges or 0.0),
+        2,
+    )
+    total_new_cost = round(
+        (payload.new_quotation_amount or 0.0)
+        + (payload.new_additional_costs or 0.0)
+        + (payload.new_installation_cost or 0.0),
+        2,
+    )
+    cost_difference = round(total_new_cost - total_repair_cost, 2)
+
+    if payload.asset_id is not None:
+        comp.asset_id = payload.asset_id
+    comp.current_repair_quotation = payload.current_repair_quotation or 0.0
+    comp.spare_parts_cost = payload.spare_parts_cost or 0.0
+    comp.service_charges = payload.service_charges or 0.0
+    comp.transport_charges = payload.transport_charges or 0.0
+    comp.total_repair_cost = total_repair_cost
+    comp.estimated_repair_days = payload.estimated_repair_days
+    comp.new_equipment_name = payload.new_equipment_name.strip()
+    comp.new_supplier_name = payload.new_supplier_name
+    comp.new_quotation_amount = payload.new_quotation_amount or 0.0
+    comp.new_additional_costs = payload.new_additional_costs or 0.0
+    comp.new_installation_cost = payload.new_installation_cost or 0.0
+    comp.total_new_cost = total_new_cost
+    comp.cost_difference = cost_difference
+    comp.recommended_option = payload.recommended_option
+    comp.reason_for_recommendation = payload.reason_for_recommendation.strip()
+    db.commit()
+    db.refresh(comp)
+    log_audit(db, "UPDATE_COST_COMPARISON", "RepairPurchaseComparison", str(comp.id), current_user, f"Edited comparison {comp.comparison_number}")
+    return _comparison_to_dict(comp)
+
+
 # ==============================================================================
 # PART 9: PRINCIPAL FUNDING & PURCHASE/REPAIR PROPOSALS
 # ==============================================================================
@@ -387,6 +436,45 @@ def create_funding_proposal(
         link="/lifecycle",
     )
     log_audit(db, "CREATE_FUNDING_PROPOSAL", "FundingProposal", str(proposal.id), current_user, f"Submitted proposal {prop_num}")
+    return _proposal_to_dict(proposal)
+
+
+@router.put("/proposals/{proposal_id}")
+def update_funding_proposal(
+    proposal_id: int,
+    payload: FundingProposalUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles([UserRole.SERVER, UserRole.ADMIN])),
+):
+    proposal = db.query(FundingProposal).filter(FundingProposal.id == proposal_id).first()
+    if not proposal:
+        raise HTTPException(status_code=404, detail="Proposal not found")
+    if proposal.status not in [
+        "Pending Principal Approval",
+        "Additional Information Required",
+        "Revised Quotation Requested",
+    ]:
+        raise HTTPException(status_code=400, detail=f"Cannot edit proposal in '{proposal.status}' status")
+
+    if payload.equipment_name is not None and payload.equipment_name.strip():
+        proposal.equipment_name = payload.equipment_name.strip()
+    if payload.reason is not None and payload.reason.strip():
+        proposal.reason = payload.reason.strip()
+    if payload.existing_condition is not None:
+        proposal.existing_condition = payload.existing_condition
+    if payload.recommended_option is not None and payload.recommended_option.strip():
+        proposal.recommended_option = payload.recommended_option.strip()
+    if payload.amount_requested is not None:
+        proposal.amount_requested = payload.amount_requested
+    if payload.store_recommendation is not None and payload.store_recommendation.strip():
+        proposal.store_recommendation = payload.store_recommendation.strip()
+    if payload.hod_comments is not None:
+        proposal.hod_comments = payload.hod_comments.strip() or None
+    proposal.status = "Pending Principal Approval"
+
+    db.commit()
+    db.refresh(proposal)
+    log_audit(db, "UPDATE_FUNDING_PROPOSAL", "FundingProposal", str(proposal.id), current_user, f"Edited proposal {proposal.proposal_number}")
     return _proposal_to_dict(proposal)
 
 

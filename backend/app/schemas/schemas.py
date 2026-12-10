@@ -3,7 +3,7 @@ from typing import Optional, List, Any
 from datetime import datetime
 from app.models.models import (
     UserRole, AssetStatus, FaultPriority, FaultStatus, TransferStatus,
-    PurchaseStatus, PurchaseRequestType, ExchangeType, ExchangeStatus
+    PurchaseStatus, PurchaseRequestType, ExchangeType, ExchangeStatus, EWasteCategory
 )
 
 # --- Authentication & Users ---
@@ -1334,3 +1334,66 @@ class MovementConfirmReturn(BaseModel):
     repair_warranty: Optional[str] = None
     is_working_confirmed: bool = True
     notes: Optional[str] = None
+
+
+class PurchaseRequestUpdate(BaseModel):
+    request_type: Optional[str] = None
+    item_name: Optional[str] = None
+    description: Optional[str] = None
+    category: Optional[str] = None
+    quantity: Optional[int] = Field(default=None, ge=1)
+    unit: Optional[str] = None
+    estimated_unit_cost: Optional[float] = None
+    justification: Optional[str] = None
+    supplier_name: Optional[str] = None
+    supplier_contact: Optional[str] = None
+    quotation_ref: Optional[str] = None
+
+
+class FaultReportUpdate(BaseModel):
+    title: Optional[str] = None
+    fault_category: Optional[str] = None
+    priority: Optional[FaultPriority] = None
+    description: Optional[str] = None
+    condition_reported: Optional[str] = None
+    is_safety_hazard: Optional[bool] = None
+    safety_warning: Optional[str] = None
+    service_provider_name: Optional[str] = None
+    service_provider_contact: Optional[str] = None
+
+
+class TransferRequestUpdate(BaseModel):
+    quantity: Optional[int] = Field(default=None, ge=1)
+    reason: Optional[str] = None
+    priority: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class ExchangeUpdateRequest(BaseModel):
+    equipment_name: Optional[str] = None
+    quantity: Optional[int] = Field(default=None, ge=1)
+    reason: Optional[str] = None
+    additional_message: Optional[str] = None
+    required_date: Optional[str] = None
+    purpose: Optional[str] = None
+
+
+class FundingProposalUpdate(BaseModel):
+    equipment_name: Optional[str] = None
+    reason: Optional[str] = None
+    existing_condition: Optional[str] = None
+    recommended_option: Optional[str] = None
+    amount_requested: Optional[float] = None
+    store_recommendation: Optional[str] = None
+    hod_comments: Optional[str] = None
+
+
+class EWasteUpdateRequest(BaseModel):
+    item_name: Optional[str] = None
+    category: Optional[EWasteCategory] = None
+    serial_number: Optional[str] = None
+    estimated_weight_kg: Optional[float] = None
+    hazardous_substances: Optional[str] = None
+    reason_for_condemnation: Optional[str] = None
+    damage_details: Optional[str] = None
+    condition_at_recommendation: Optional[str] = None

@@ -19,7 +19,7 @@ from app.models.models import (
 from app.schemas.schemas import (
     AssetCreate, AssetUpdate, AssetStatusUpdate, AssetResponse, AssetDetailResponse,
     PaginatedAssetResponse, InventorySummaryResponse,
-    BulkInventoryCreate, BulkInventoryAdjust, BulkInventoryResponse,
+    BulkInventoryCreate, BulkInventoryUpdate, BulkInventoryAdjust, BulkInventoryResponse,
     InventoryHistoryResponse, EquipmentDocumentResponse
 )
 from app.services.qr_service import generate_qr_base64
@@ -568,7 +568,7 @@ def update_asset(
     asset_id: int,
     payload: AssetUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.ADMIN]))
+    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.SERVER, UserRole.ADMIN]))
 ):
     asset = db.query(Asset).filter(Asset.id == asset_id).first()
     if not asset:
@@ -628,7 +628,7 @@ def update_asset_status(
     asset_id: int,
     payload: AssetStatusUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.TECHNICIAN, UserRole.ADMIN]))
+    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.TECHNICIAN, UserRole.SERVER, UserRole.ADMIN]))
 ):
     asset = db.query(Asset).filter(Asset.id == asset_id).first()
     if not asset:
@@ -744,12 +744,42 @@ def create_bulk_inventory(
     log_audit(db, "CREATE_BULK", "BulkInventory", str(new_bulk.id), current_user, f"Created bulk {new_bulk.name} (Total: {new_bulk.total_quantity})")
     return _bulk_to_response_dict(new_bulk)
 
+@router.put("/bulk/{bulk_id}", response_model=BulkInventoryResponse)
+def update_bulk_inventory(
+    bulk_id: int,
+    payload: BulkInventoryUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.SERVER, UserRole.ADMIN]))
+):
+    item = db.query(BulkInventory).filter(BulkInventory.id == bulk_id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Bulk item not found")
+    if not verify_lab_access(current_user, item.lab_id, db):
+        raise HTTPException(status_code=403, detail="Not authorized for this laboratory")
+    if payload.name is not None and payload.name.strip():
+        item.name = payload.name.strip()
+    if payload.category is not None and payload.category.strip():
+        item.category = payload.category.strip()
+    if payload.min_threshold is not None and payload.min_threshold >= 0:
+        item.min_threshold = payload.min_threshold
+    db.add(InventoryHistory(
+        bulk_id=item.id,
+        user_id=current_user.id,
+        action="Bulk Metadata Edit",
+        reason=f"Updated bulk item metadata ({item.name}, category: {item.category}, min threshold: {item.min_threshold})"
+    ))
+    db.commit()
+    db.refresh(item)
+    log_audit(db, "UPDATE_BULK", "BulkInventory", str(item.id), current_user, f"Updated bulk item {item.name}")
+    return _bulk_to_response_dict(item)
+
+
 @router.put("/bulk/{bulk_id}/adjust", response_model=BulkInventoryResponse)
 def adjust_bulk_inventory(
     bulk_id: int,
     payload: BulkInventoryAdjust,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.ADMIN]))
+    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.SERVER, UserRole.ADMIN]))
 ):
     item = db.query(BulkInventory).filter(BulkInventory.id == bulk_id).first()
     if not item:

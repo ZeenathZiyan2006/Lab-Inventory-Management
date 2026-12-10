@@ -21,7 +21,8 @@ import {
   Activity,
   Layers,
   HelpCircle,
-  AlertOctagon
+  AlertOctagon,
+  Edit2
 } from 'lucide-react';
 
 export const TRANSFER_STATUSES = [
@@ -190,6 +191,33 @@ export const TransfersPage: React.FC = () => {
   // Receive state
   const [receiveCondition, setReceiveCondition] = useState<'Good' | 'Damaged' | 'Discrepancy'>('Good');
   const [discrepancyNotes, setDiscrepancyNotes] = useState('');
+
+  // Edit Transfer state
+  const [editingTransfer, setEditingTransfer] = useState<TransferItem | null>(null);
+  const [edTrQty, setEdTrQty] = useState(1);
+  const [edTrPriority, setEdTrPriority] = useState('Normal');
+  const [edTrReason, setEdTrReason] = useState('');
+  const [edTrNotes, setEdTrNotes] = useState('');
+
+  const handleSaveTransferEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTransfer) return;
+    try {
+      await apiRequest(`/transfers/${editingTransfer.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          quantity: Number(edTrQty),
+          priority: edTrPriority,
+          reason: edTrReason.trim(),
+          notes: edTrNotes.trim() || undefined,
+        }),
+      });
+      setEditingTransfer(null);
+      loadTransfers();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
 
   const isHOD = user?.role === 'HOD';
   const isPrincipal = user?.role === 'PRINCIPAL';
@@ -786,14 +814,29 @@ export const TransfersPage: React.FC = () => {
                         </button>
                       )}
 
-                      {/* Cancel Action */}
-                      {(item.status === 'Pending Approval' || item.status === 'Draft') && (item.requested_by_id === user?.id || isAdmin) && (
-                        <button
-                          onClick={() => handleCancelTransfer(item.id)}
-                          className="px-2 py-1 text-slate-400 hover:text-rose-600 text-[11px] transition"
-                        >
-                          Cancel
-                        </button>
+                      {/* Edit & Cancel Actions */}
+                      {(item.status === 'Pending Approval' || item.status === 'Draft' || item.status === 'Submitted') && (item.requested_by_id === user?.id || isAdmin) && (
+                        <>
+                          <button
+                            onClick={() => {
+                              setEditingTransfer(item);
+                              setEdTrQty(item.quantity || 1);
+                              setEdTrPriority(item.priority || 'Normal');
+                              setEdTrReason(item.reason || '');
+                              setEdTrNotes(item.notes || '');
+                            }}
+                            className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-lg text-[11px] font-semibold transition"
+                          >
+                            <Edit2 className="h-3 w-3 inline mr-1" />
+                            Edit
+                          </button>
+                          <button
+                            onClick={() => handleCancelTransfer(item.id)}
+                            className="px-2 py-1 text-slate-400 hover:text-rose-600 text-[11px] transition"
+                          >
+                            Cancel
+                          </button>
+                        </>
                       )}
                     </td>
                   </tr>
@@ -1613,6 +1656,46 @@ export const TransfersPage: React.FC = () => {
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: EDIT TRANSFER REQUEST */}
+      {editingTransfer && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
+            <div className="bg-navy-900 text-white p-4 flex justify-between items-center">
+              <h3 className="font-semibold text-sm">Edit Transfer Request: {editingTransfer.request_number}</h3>
+              <button onClick={() => setEditingTransfer(null)}><X className="h-5 w-5" /></button>
+            </div>
+            <form onSubmit={handleSaveTransferEdit} className="p-5 space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Quantity *</label>
+                  <input type="number" min="1" required value={edTrQty} onChange={(e) => setEdTrQty(Number(e.target.value))} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Priority</label>
+                  <select value={edTrPriority} onChange={(e) => setEdTrPriority(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl">
+                    <option value="Normal">Normal</option>
+                    <option value="Urgent">Urgent</option>
+                    <option value="Scheduled">Scheduled</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Reason *</label>
+                <textarea rows={2} required value={edTrReason} onChange={(e) => setEdTrReason(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Notes</label>
+                <input type="text" value={edTrNotes} onChange={(e) => setEdTrNotes(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              </div>
+              <div className="pt-2 flex justify-end gap-2">
+                <button type="button" onClick={() => setEditingTransfer(null)} className="px-4 py-2 bg-slate-100 rounded-xl font-semibold">Cancel</button>
+                <button type="submit" className="px-4 py-2 bg-navy-900 text-white rounded-xl font-semibold">Save Changes</button>
+              </div>
+            </form>
           </div>
         </div>
       )}

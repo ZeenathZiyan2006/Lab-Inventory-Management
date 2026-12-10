@@ -17,7 +17,7 @@ from app.models.models import (
     FaultStatus, FaultPriority, AssetStatus
 )
 from app.schemas.schemas import (
-    FaultReportCreate, FaultReportResponse, FaultWarrantyRepairUpdate, RepairJobAssign, RepairJobUpdate,
+    FaultReportCreate, FaultReportUpdate, FaultReportResponse, FaultWarrantyRepairUpdate, RepairJobAssign, RepairJobUpdate,
     RepairJobVerify, RepairJobResponse, FaultRejectRequest, FaultReopenRequest,
     TechnicianSummaryResponse, RepairPartItemResponse, FaultStatusHistoryResponse
 )
@@ -382,6 +382,55 @@ def report_fault(
         )
 
     log_audit(db, "REPORT_FAULT", "FaultReport", str(fault.id), current_user, f"Reported fault {fault.report_number}. Safety hazard: {fault.is_safety_hazard}")
+    return _format_fault_response(fault)
+
+
+@router.put("/{fault_id}", response_model=FaultReportResponse)
+def update_fault_report(
+    fault_id: int,
+    payload: FaultReportUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.SERVER, UserRole.ADMIN]))
+):
+    fault = db.query(FaultReport).filter(FaultReport.id == fault_id).first()
+    if not fault:
+        raise HTTPException(status_code=404, detail="Fault report not found")
+    if not verify_lab_access(current_user, fault.lab_id, db):
+        raise HTTPException(status_code=403, detail="Not authorized for this laboratory")
+    if fault.status in [FaultStatus.RESOLVED, FaultStatus.CLOSED, FaultStatus.REJECTED]:
+        raise HTTPException(status_code=400, detail=f"Cannot edit fault ticket in '{fault.status.value}' status")
+
+    if payload.title is not None and payload.title.strip():
+        fault.title = payload.title.strip()
+    if payload.fault_category is not None and payload.fault_category.strip():
+        fault.fault_category = payload.fault_category.strip()
+    if payload.priority is not None:
+        fault.priority = payload.priority
+    if payload.description is not None and payload.description.strip():
+        fault.description = payload.description.strip()
+    if payload.condition_reported is not None and payload.condition_reported.strip():
+        fault.condition_reported = payload.condition_reported.strip()
+        if fault.asset:
+            fault.asset.condition = fault.condition_reported
+    if payload.is_safety_hazard is not None:
+        fault.is_safety_hazard = payload.is_safety_hazard
+    if payload.safety_warning is not None:
+        fault.safety_warning = payload.safety_warning.strip() or None
+    if payload.service_provider_name is not None:
+        fault.service_provider_name = payload.service_provider_name.strip() or None
+    if payload.service_provider_contact is not None:
+        fault.service_provider_contact = payload.service_provider_contact.strip() or None
+
+    _log_status_transition(
+        db, fault, current_user,
+        action="Edited Fault Details",
+        prev_status=fault.status.value,
+        new_status=fault.status.value,
+        reason=f"Updated fault metadata/description ({fault.title})"
+    )
+    db.commit()
+    db.refresh(fault)
+    log_audit(db, "UPDATE_FAULT", "FaultReport", str(fault.id), current_user, f"Edited fault {fault.report_number}")
     return _format_fault_response(fault)
 
 # --- Review Fault Ticket ---

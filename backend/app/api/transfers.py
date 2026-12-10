@@ -13,7 +13,7 @@ from app.models.models import (
     TransferStatus, AssetStatus, FaultReport, FaultStatus, InventoryHistory
 )
 from app.schemas.schemas import (
-    TransferRequestCreate, TransferApproval, TransferApprovalRequest,
+    TransferRequestCreate, TransferRequestUpdate, TransferApproval, TransferApprovalRequest,
     TransferDispatchConfirm, TransferReceiptConfirm, TransferDisputeRequest,
     TransferCancelRequest, TransferResponse, TransferApprovalDecisionResponse,
     TransferStatusHistoryResponse, StockMovementResponse
@@ -387,6 +387,48 @@ def request_transfer(
     db.commit()
     db.refresh(transfer)
     log_audit(db, "REQUEST_TRANSFER", "TransferRequest", str(transfer.id), current_user, f"Created transfer {transfer.request_number}")
+    return _format_transfer_response(transfer)
+
+
+@router.put("/{transfer_id}", response_model=TransferResponse)
+def update_transfer_request(
+    transfer_id: int,
+    payload: TransferRequestUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    transfer = db.query(TransferRequest).filter(TransferRequest.id == transfer_id).first()
+    if not transfer:
+        raise HTTPException(status_code=404, detail="Transfer request not found")
+    if transfer.requested_by_id != current_user.id and current_user.role not in [UserRole.ADMIN, UserRole.SERVER]:
+        raise HTTPException(status_code=403, detail="Only the requester or Admin/Server may edit this transfer request")
+    if transfer.status not in [TransferStatus.PENDING_APPROVAL, TransferStatus.DRAFT, TransferStatus.SUBMITTED]:
+        raise HTTPException(status_code=400, detail=f"Cannot edit transfer in '{transfer.status.value}' status")
+
+    if payload.quantity is not None and payload.quantity >= 1:
+        if transfer.bulk_id and transfer.bulk_item and transfer.bulk_item.working_quantity < payload.quantity:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Insufficient working quantity. Available: {transfer.bulk_item.working_quantity}"
+            )
+        transfer.quantity = payload.quantity
+    if payload.reason is not None and payload.reason.strip():
+        transfer.reason = payload.reason.strip()
+    if payload.priority is not None and payload.priority.strip():
+        transfer.priority = payload.priority.strip()
+    if payload.notes is not None:
+        transfer.notes = payload.notes.strip() or None
+
+    _log_transfer_history(
+        db, transfer, current_user,
+        action="Edited Transfer Request",
+        prev_status=transfer.status.value,
+        new_status=transfer.status.value,
+        reason=transfer.reason
+    )
+    db.commit()
+    db.refresh(transfer)
+    log_audit(db, "UPDATE_TRANSFER", "TransferRequest", str(transfer.id), current_user, f"Updated transfer {transfer.request_number}")
     return _format_transfer_response(transfer)
 
 @router.post("/{transfer_id}/submit", response_model=TransferResponse)

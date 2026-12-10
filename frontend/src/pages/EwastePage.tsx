@@ -11,6 +11,7 @@ import {
   X,
   CheckCircle2,
   AlertTriangle,
+  Edit2,
 } from 'lucide-react';
 
 export const EwastePage: React.FC = () => {
@@ -53,6 +54,35 @@ export const EwastePage: React.FC = () => {
 
   // Certificate Modal
   const [certData, setCertData] = useState<any>(null);
+
+  // Edit Modal
+  const [editingItem, setEditingItem] = useState<any>(null);
+  const [edName, setEdName] = useState('');
+  const [edWeight, setEdWeight] = useState('2');
+  const [edDamage, setEdDamage] = useState('');
+  const [edReason, setEdReason] = useState('');
+  const [edCondition, setEdCondition] = useState('Beyond Repair');
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingItem) return;
+    try {
+      await apiRequest(`/ewaste/${editingItem.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          item_name: edName.trim(),
+          estimated_weight_kg: Number(edWeight || 1),
+          damage_details: edDamage.trim(),
+          reason_for_condemnation: edReason.trim(),
+          condition_at_recommendation: edCondition,
+        }),
+      });
+      setEditingItem(null);
+      loadData();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
 
   useEffect(() => {
     loadData();
@@ -295,6 +325,21 @@ export const EwastePage: React.FC = () => {
                           <Truck className="h-3 w-3 inline mr-1" />Dispatch
                         </button>
                       )}
+                      {canRecommend && !['Approved for Condemnation', 'Dispatched to Recycler', 'Recycled & Destroyed'].includes(it.status) && (
+                        <button
+                          onClick={() => {
+                            setEditingItem(it);
+                            setEdName(it.item_name || '');
+                            setEdWeight(String(it.estimated_weight_kg || 2));
+                            setEdDamage(it.damage_details || '');
+                            setEdReason(it.reason_for_condemnation || '');
+                            setEdCondition(it.condition_at_recommendation || 'Beyond Repair');
+                          }}
+                          className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-[11px] font-semibold"
+                        >
+                          <Edit2 className="h-3 w-3 inline mr-1" />Edit
+                        </button>
+                      )}
                       <button onClick={() => openCertificate(it.id)} className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded-lg text-[11px] font-medium">
                         <FileText className="h-3 w-3 inline mr-1" />Certificate
                       </button>
@@ -407,6 +452,50 @@ export const EwastePage: React.FC = () => {
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setShowDispatchModal(null)} className="px-4 py-2 bg-slate-100 rounded-xl font-semibold">Cancel</button>
                 <button type="submit" className="px-4 py-2 bg-emerald-700 text-white rounded-xl font-semibold">Record Dispatch</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT E-WASTE MODAL */}
+      {editingItem && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden border border-slate-200">
+            <div className="bg-navy-900 text-white p-4 flex justify-between items-center">
+              <h3 className="font-semibold text-sm">Edit E-Waste Recommendation: {editingItem.batch_number}</h3>
+              <button onClick={() => setEditingItem(null)}><X className="h-5 w-5" /></button>
+            </div>
+            <form onSubmit={handleSaveEdit} className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold mb-1">Item Name *</label>
+                <input type="text" required value={edName} onChange={(e) => setEdName(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Condition</label>
+                  <select value={edCondition} onChange={(e) => setEdCondition(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl">
+                    <option value="Beyond Repair">Beyond Repair</option>
+                    <option value="Recommended for E-Waste">Recommended for E-Waste</option>
+                    <option value="Not Working">Not Working</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Est. Weight (kg)</label>
+                  <input type="number" step="0.1" min="0.1" value={edWeight} onChange={(e) => setEdWeight(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Damage Details *</label>
+                <input type="text" required value={edDamage} onChange={(e) => setEdDamage(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Reason for Condemnation *</label>
+                <textarea rows={2} required value={edReason} onChange={(e) => setEdReason(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setEditingItem(null)} className="px-4 py-2 bg-slate-100 rounded-xl font-semibold">Cancel</button>
+                <button type="submit" className="px-4 py-2 bg-navy-900 text-white rounded-xl font-semibold">Save Changes</button>
               </div>
             </form>
           </div>

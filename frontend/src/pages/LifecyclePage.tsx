@@ -18,6 +18,7 @@ import {
   Search,
   Eye,
   ShoppingCart,
+  Edit2,
 } from 'lucide-react';
 
 interface AssetRef {
@@ -94,6 +95,7 @@ export const LifecyclePage: React.FC = () => {
   // Comparisons State
   const [comparisons, setComparisons] = useState<any[]>([]);
   const [showCompModal, setShowCompModal] = useState(false);
+  const [editingCompId, setEditingCompId] = useState<number | null>(null);
   const [selectedComp, setSelectedComp] = useState<any>(null);
   const [cAssetId, setCAssetId] = useState<string>('');
   const [cRepairQuote, setCRepairQuote] = useState('0');
@@ -112,8 +114,23 @@ export const LifecyclePage: React.FC = () => {
   // Proposals State
   const [proposals, setProposals] = useState<any[]>([]);
   const [showPropModal, setShowPropModal] = useState(false);
+  const [editingPropId, setEditingPropId] = useState<number | null>(null);
   const [showPrincipalModal, setShowPrincipalModal] = useState<any>(null);
   const [showExecuteModal, setShowExecuteModal] = useState<any>(null);
+
+  // Tracker Quick Edit Item State
+  const [editingTrackerAsset, setEditingTrackerAsset] = useState<any>(null);
+  const [tBrand, setTBrand] = useState('');
+  const [tSupplier, setTSupplier] = useState('');
+  const [tPhone, setTPhone] = useState('');
+  const [tServiceCentre, setTServiceCentre] = useState('');
+  const [tCondition, setTCondition] = useState('Working');
+  const [tLocationStatus, setTLocationStatus] = useState('Assigned to Laboratory');
+  const [tCustodian, setTCustodian] = useState('');
+  const [tWarrantyAvail, setTWarrantyAvail] = useState(false);
+  const [tWarrantyDuration, setTWarrantyDuration] = useState('');
+  const [tWarrantyExpiry, setTWarrantyExpiry] = useState('');
+  const [tEditReason, setTEditReason] = useState('');
 
   const [pComparisonId, setPComparisonId] = useState('');
   const [pAssetId, setPAssetId] = useState('');
@@ -295,25 +312,34 @@ export const LifecyclePage: React.FC = () => {
   const handleCreateComparison = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await apiRequest('/lifecycle/comparisons', {
-        method: 'POST',
-        body: JSON.stringify({
-          asset_id: cAssetId ? Number(cAssetId) : undefined,
-          current_repair_quotation: Number(cRepairQuote || 0),
-          spare_parts_cost: Number(cSpareCost || 0),
-          service_charges: Number(cServiceCost || 0),
-          transport_charges: Number(cTransportCost || 0),
-          estimated_repair_days: Number(cRepairDays || 5),
-          new_equipment_name: cNewName.trim(),
-          new_supplier_name: cNewSupplier.trim() || undefined,
-          new_quotation_amount: Number(cNewQuote || 0),
-          new_additional_costs: Number(cNewAddCost || 0),
-          new_installation_cost: Number(cNewInstallCost || 0),
-          recommended_option: cRecommended,
-          reason_for_recommendation: cReason.trim(),
-        }),
-      });
+      const payload = {
+        asset_id: cAssetId ? Number(cAssetId) : undefined,
+        current_repair_quotation: Number(cRepairQuote || 0),
+        spare_parts_cost: Number(cSpareCost || 0),
+        service_charges: Number(cServiceCost || 0),
+        transport_charges: Number(cTransportCost || 0),
+        estimated_repair_days: Number(cRepairDays || 5),
+        new_equipment_name: cNewName.trim(),
+        new_supplier_name: cNewSupplier.trim() || undefined,
+        new_quotation_amount: Number(cNewQuote || 0),
+        new_additional_costs: Number(cNewAddCost || 0),
+        new_installation_cost: Number(cNewInstallCost || 0),
+        recommended_option: cRecommended,
+        reason_for_recommendation: cReason.trim(),
+      };
+      if (editingCompId) {
+        await apiRequest(`/lifecycle/comparisons/${editingCompId}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+      } else {
+        await apiRequest('/lifecycle/comparisons', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+      }
       setShowCompModal(false);
+      setEditingCompId(null);
       setCNewName('');
       setCReason('');
       loadAllTabs();
@@ -325,22 +351,74 @@ export const LifecyclePage: React.FC = () => {
   const handleCreateProposal = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await apiRequest('/lifecycle/proposals', {
-        method: 'POST',
-        body: JSON.stringify({
-          comparison_id: pComparisonId ? Number(pComparisonId) : undefined,
-          asset_id: pAssetId ? Number(pAssetId) : undefined,
-          equipment_name: pEquipName.trim(),
-          reason: pReason.trim(),
-          recommended_option: pRecommended,
-          amount_requested: Number(pAmount || 0),
-          store_recommendation: pStoreRec.trim(),
-        }),
-      });
+      const payload = {
+        comparison_id: pComparisonId ? Number(pComparisonId) : undefined,
+        asset_id: pAssetId ? Number(pAssetId) : undefined,
+        equipment_name: pEquipName.trim(),
+        reason: pReason.trim(),
+        recommended_option: pRecommended,
+        amount_requested: Number(pAmount || 0),
+        store_recommendation: pStoreRec.trim(),
+      };
+      if (editingPropId) {
+        await apiRequest(`/lifecycle/proposals/${editingPropId}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+      } else {
+        await apiRequest('/lifecycle/proposals', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+      }
       setShowPropModal(false);
+      setEditingPropId(null);
       setPEquipName('');
       setPReason('');
       setPStoreRec('');
+      loadAllTabs();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  const openEditTrackedAsset = (it: any) => {
+    setEditingTrackerAsset(it);
+    setTBrand(it.brand || it.manufacturer || '');
+    setTSupplier(it.supplier_name === 'Not Recorded' ? '' : (it.supplier_name || ''));
+    setTPhone(it.supplier_phone || '');
+    setTServiceCentre(it.service_centre_details || '');
+    setTCondition(it.condition || 'Working');
+    setTLocationStatus(it.location_status || 'Assigned to Laboratory');
+    setTCustodian(it.current_custodian || '');
+    setTWarrantyAvail(Boolean(it.warranty_available));
+    setTWarrantyDuration(it.warranty_duration || '');
+    setTWarrantyExpiry(it.warranty_expiry ? String(it.warranty_expiry).slice(0, 10) : '');
+    setTEditReason('');
+  };
+
+  const handleSaveTrackerAssetEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTrackerAsset) return;
+    try {
+      await apiRequest(`/inventory/assets/${editingTrackerAsset.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          brand: tBrand.trim() || undefined,
+          manufacturer: tBrand.trim() || undefined,
+          supplier_name: tSupplier.trim() || undefined,
+          supplier_phone: tPhone.trim() || undefined,
+          service_centre_details: tServiceCentre.trim() || undefined,
+          condition: tCondition,
+          location_status: tLocationStatus,
+          current_custodian: tCustodian.trim() || undefined,
+          warranty_available: tWarrantyAvail,
+          warranty_duration: tWarrantyDuration.trim() || undefined,
+          warranty_expiry: tWarrantyExpiry ? new Date(tWarrantyExpiry).toISOString() : undefined,
+          reason: tEditReason.trim() || 'Store tracker item master update',
+        }),
+      });
+      setEditingTrackerAsset(null);
       loadAllTabs();
     } catch (err: any) {
       alert(err.message);
@@ -415,7 +493,12 @@ export const LifecyclePage: React.FC = () => {
           )}
           {tab === 'comparisons' && isStore && (
             <button
-              onClick={() => setShowCompModal(true)}
+              onClick={() => {
+                setEditingCompId(null);
+                setCNewName('');
+                setCReason('');
+                setShowCompModal(true);
+              }}
               className="flex items-center space-x-1.5 px-4 py-2 bg-navy-900 hover:bg-navy-800 text-white rounded-xl text-xs font-semibold"
             >
               <Plus className="h-4 w-4" /><span>New Cost Comparison</span>
@@ -423,7 +506,13 @@ export const LifecyclePage: React.FC = () => {
           )}
           {tab === 'proposals' && isStore && (
             <button
-              onClick={() => setShowPropModal(true)}
+              onClick={() => {
+                setEditingPropId(null);
+                setPEquipName('');
+                setPReason('');
+                setPStoreRec('');
+                setShowPropModal(true);
+              }}
               className="flex items-center space-x-1.5 px-4 py-2 bg-navy-900 hover:bg-navy-800 text-white rounded-xl text-xs font-semibold"
             >
               <Plus className="h-4 w-4" /><span>Submit Funding Proposal</span>
@@ -836,13 +925,21 @@ export const LifecyclePage: React.FC = () => {
                             </span>
                           )}
                         </td>
-                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <td className="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
                           <button
                             onClick={() => setSelectedTrackedItem(it)}
                             className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-[11px] font-semibold"
                           >
                             <Eye className="h-3 w-3 inline mr-1" />Inspect
                           </button>
+                          {(isStore || user?.role === 'ADMIN') && (
+                            <button
+                              onClick={() => openEditTrackedAsset(it)}
+                              className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-lg text-[11px] font-semibold"
+                            >
+                              <Edit2 className="h-3 w-3 inline mr-1" />Edit
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -1012,8 +1109,32 @@ export const LifecyclePage: React.FC = () => {
                       <td className="py-3 px-4">
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-100 text-cyan-800">{c.recommended_option}</span>
                       </td>
-                      <td className="py-3 px-4 text-right space-x-1.5">
-                        <button onClick={() => setSelectedComp(c)} className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded-lg text-[11px] font-medium">View Side-by-Side</button>
+                      <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+                        <button onClick={() => setSelectedComp(c)} className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-[11px] font-medium">View Side-by-Side</button>
+                        {(isStore || user?.role === 'ADMIN') && (
+                          <button
+                            onClick={() => {
+                              setEditingCompId(c.id);
+                              setCAssetId(c.asset_id ? String(c.asset_id) : '');
+                              setCRepairQuote(String(c.current_repair_quotation || 0));
+                              setCSpareCost(String(c.spare_parts_cost || 0));
+                              setCServiceCost(String(c.service_charges || 0));
+                              setCTransportCost(String(c.transport_charges || 0));
+                              setCRepairDays(String(c.estimated_repair_days || 5));
+                              setCNewName(c.new_equipment_name || '');
+                              setCNewSupplier(c.new_supplier_name || '');
+                              setCNewQuote(String(c.new_quotation_amount || 0));
+                              setCNewAddCost(String(c.new_additional_costs || 0));
+                              setCNewInstallCost(String(c.new_installation_cost || 0));
+                              setCRecommended(c.recommended_option || 'Purchase New Equipment');
+                              setCReason(c.reason_for_recommendation || '');
+                              setShowCompModal(true);
+                            }}
+                            className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-[11px] font-semibold"
+                          >
+                            <Edit2 className="h-3 w-3 inline mr-1" />Edit
+                          </button>
+                        )}
                         {isStore && (
                           <button
                             onClick={() => {
@@ -1077,7 +1198,25 @@ export const LifecyclePage: React.FC = () => {
                         </span>
                         {p.principal_remarks && <div className="text-[10px] text-slate-500 mt-0.5">{p.principal_remarks}</div>}
                       </td>
-                      <td className="py-3 px-4 text-right space-x-1.5">
+                      <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+                        {(isStore || user?.role === 'ADMIN') && ['Pending Principal Approval', 'Additional Information Required', 'Revised Quotation Requested'].includes(p.status) && (
+                          <button
+                            onClick={() => {
+                              setEditingPropId(p.id);
+                              setPComparisonId(p.comparison_id ? String(p.comparison_id) : '');
+                              setPAssetId(p.asset_id ? String(p.asset_id) : '');
+                              setPEquipName(p.equipment_name || '');
+                              setPRecommended(p.recommended_option || 'Purchase New Equipment');
+                              setPAmount(String(p.amount_requested || 0));
+                              setPReason(p.reason || '');
+                              setPStoreRec(p.store_recommendation || '');
+                              setShowPropModal(true);
+                            }}
+                            className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-[11px] font-semibold"
+                          >
+                            <Edit2 className="h-3 w-3 inline mr-1" />Edit
+                          </button>
+                        )}
                         {isPrincipal && ['Pending Principal Approval', 'Additional Information Required', 'Revised Quotation Requested'].includes(p.status) && (
                           <button
                             onClick={() => {
@@ -1258,8 +1397,8 @@ export const LifecyclePage: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden border border-slate-200 my-auto">
             <div className="bg-navy-900 text-white p-4 flex justify-between items-center">
-              <h3 className="font-semibold text-sm">Prepare Repair vs New Purchase Cost Comparison</h3>
-              <button onClick={() => setShowCompModal(false)}><X className="h-5 w-5" /></button>
+              <h3 className="font-semibold text-sm">{editingCompId ? 'Edit Repair vs New Cost Comparison' : 'Prepare Repair vs New Purchase Cost Comparison'}</h3>
+              <button onClick={() => { setShowCompModal(false); setEditingCompId(null); }}><X className="h-5 w-5" /></button>
             </div>
             <form onSubmit={handleCreateComparison} className="p-5 space-y-3 text-xs max-h-[82vh] overflow-y-auto">
               <div>
@@ -1350,8 +1489,8 @@ export const LifecyclePage: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full overflow-hidden border border-slate-200">
             <div className="bg-navy-900 text-white p-4 flex justify-between items-center">
-              <h3 className="font-semibold text-sm">Submit Principal Funding Proposal</h3>
-              <button onClick={() => setShowPropModal(false)}><X className="h-5 w-5" /></button>
+              <h3 className="font-semibold text-sm">{editingPropId ? 'Edit Principal Funding Proposal' : 'Submit Principal Funding Proposal'}</h3>
+              <button onClick={() => { setShowPropModal(false); setEditingPropId(null); }}><X className="h-5 w-5" /></button>
             </div>
             <form onSubmit={handleCreateProposal} className="p-5 space-y-3 text-xs">
               <input type="text" required placeholder="Equipment Name *" value={pEquipName} onChange={(e) => setPEquipName(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
@@ -1541,6 +1680,85 @@ export const LifecyclePage: React.FC = () => {
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: EDIT TRACKED ITEM / WARRANTY / LOCATION */}
+      {editingTrackerAsset && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-xl w-full overflow-hidden border border-slate-200 max-h-[88vh] flex flex-col">
+            <div className="bg-navy-900 text-white p-4 flex justify-between items-center">
+              <h3 className="font-semibold text-sm">Edit Equipment Master &amp; Usage: {editingTrackerAsset.asset_id}</h3>
+              <button onClick={() => setEditingTrackerAsset(null)}><X className="h-5 w-5" /></button>
+            </div>
+            <form onSubmit={handleSaveTrackerAssetEdit} className="p-5 overflow-y-auto space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Company / Brand</label>
+                  <input type="text" value={tBrand} onChange={(e) => setTBrand(e.target.value)} placeholder="e.g. Dell, HP, Cisco" className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Supplier Name</label>
+                  <input type="text" value={tSupplier} onChange={(e) => setTSupplier(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Usage / Location Status</label>
+                  <select value={tLocationStatus} onChange={(e) => setTLocationStatus(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl">
+                    <option value="Assigned to Laboratory">Used (Assigned to Laboratory)</option>
+                    <option value="Available in Store">Not Used (Available in Store)</option>
+                    <option value="Installation Pending">Not Used (Installation Pending)</option>
+                    <option value="At Technician / Service Centre">At Technician / Service Centre</option>
+                    <option value="Sent for Repair">Sent for Repair</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Condition</label>
+                  <select value={tCondition} onChange={(e) => setTCondition(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl">
+                    <option value="Working">Working</option>
+                    <option value="Not Working">Not Working</option>
+                    <option value="Repair Required">Repair Required</option>
+                    <option value="Under Maintenance">Under Maintenance</option>
+                    <option value="Beyond Repair">Beyond Repair</option>
+                    <option value="Recommended for E-Waste">Recommended for E-Waste</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Current Custodian</label>
+                  <input type="text" value={tCustodian} onChange={(e) => setTCustodian(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Supplier Phone</label>
+                  <input type="text" value={tPhone} onChange={(e) => setTPhone(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Service Centre Details</label>
+                <input type="text" value={tServiceCentre} onChange={(e) => setTServiceCentre(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              </div>
+              <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl space-y-2">
+                <label className="flex items-center space-x-2 cursor-pointer font-semibold">
+                  <input type="checkbox" checked={tWarrantyAvail} onChange={(e) => setTWarrantyAvail(e.target.checked)} className="rounded" />
+                  <span>Warranty Available</span>
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <input type="text" placeholder="Warranty Duration (e.g. 2 Years)" value={tWarrantyDuration} onChange={(e) => setTWarrantyDuration(e.target.value)} className="px-2.5 py-1.5 border border-slate-300 rounded-lg" />
+                  <input type="date" value={tWarrantyExpiry} onChange={(e) => setTWarrantyExpiry(e.target.value)} className="px-2.5 py-1.5 border border-slate-300 rounded-lg" />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Update Reason</label>
+                <input type="text" value={tEditReason} onChange={(e) => setTEditReason(e.target.value)} placeholder="Reason for update..." className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => setEditingTrackerAsset(null)} className="px-4 py-2 bg-slate-100 rounded-xl font-semibold">Cancel</button>
+                <button type="submit" className="px-4 py-2 bg-navy-900 text-white rounded-xl font-semibold">Save Item Changes</button>
+              </div>
+            </form>
           </div>
         </div>
       )}

@@ -11,7 +11,7 @@ from app.models.models import (
     ExchangeType, ExchangeStatus, Laboratory, User, UserRole
 )
 from app.schemas.schemas import (
-    InternalExchangeCreate, ExternalExchangeCreate, InternalExchangeRespond,
+    InternalExchangeCreate, ExternalExchangeCreate, ExchangeUpdateRequest, InternalExchangeRespond,
     ExchangeForwardToPrincipal, ExchangeHodExternalAction, ExchangePrincipalDecision,
     ExchangeForwardToInstructor, ExchangeInstructorAction, ExchangeMessageCreate,
     ExchangeCancelRequest, LabExchangeResponse, ExchangeMessageResponse,
@@ -974,4 +974,58 @@ def cancel_exchange(
             )
 
     log_audit(db, "CANCEL_EXCHANGE", "LabExchangeRequest", str(ex.id), current_user, f"Cancelled {ex.request_number}")
+    return _format_exchange(ex)
+
+
+@router.put("/{exchange_id}", response_model=LabExchangeResponse)
+def update_exchange_request(
+    exchange_id: int,
+    payload: ExchangeUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles([UserRole.ADMIN, UserRole.SERVER, UserRole.HOD, UserRole.EXTERNAL_HOD])
+    )
+):
+    ex = db.query(LabExchangeRequest).filter(LabExchangeRequest.id == exchange_id).first()
+    if not ex:
+        raise HTTPException(status_code=404, detail="Exchange request not found")
+    if (
+        ex.sender_hod_id != current_user.id
+        and ex.our_hod_id != current_user.id
+        and ex.receiving_hod_id != current_user.id
+        and not is_admin_or_server(current_user)
+    ):
+        raise HTTPException(status_code=403, detail="Only involved HODs or Admin/Server may edit this exchange request")
+    if ex.status in [
+        ExchangeStatus.APPROVED_BY_PRINCIPAL,
+        ExchangeStatus.FORWARDED_TO_LAB_INSTRUCTOR,
+        ExchangeStatus.EXCHANGE_IN_PROGRESS,
+        ExchangeStatus.COMPLETED,
+        ExchangeStatus.REJECTED,
+        ExchangeStatus.CANCELLED,
+    ]:
+        raise HTTPException(status_code=400, detail=f"Cannot edit exchange in '{ex.status.value}' status")
+
+    if payload.equipment_name is not None and payload.equipment_name.strip():
+        ex.equipment_name = payload.equipment_name.strip()
+    if payload.quantity is not None and payload.quantity >= 1:
+        ex.quantity = payload.quantity
+    if payload.reason is not None and payload.reason.strip():
+        ex.reason = payload.reason.strip()
+    if payload.additional_message is not None:
+        ex.additional_message = payload.additional_message.strip() or None
+    if payload.required_date is not None and payload.required_date.strip():
+        ex.required_date = payload.required_date.strip()
+    if payload.purpose is not None:
+        ex.purpose = payload.purpose.strip() or None
+
+    _add_message(
+        db, ex, current_user,
+        f"[Exchange Details Updated]\nEquipment: {ex.equipment_name} (Qty: {ex.quantity})\nReason: {ex.reason}",
+        action_tag="Edited", recipient_role="ALL"
+    )
+    _add_history(db, ex, current_user, ex.status.value, ex.status.value, "Updated Exchange Request Details", ex.reason)
+    db.commit()
+    db.refresh(ex)
+    log_audit(db, "UPDATE_EXCHANGE", "LabExchangeRequest", str(ex.id), current_user, f"Edited {ex.request_number}")
     return _format_exchange(ex)

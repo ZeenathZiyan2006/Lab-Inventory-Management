@@ -13,6 +13,7 @@ from app.models.models import (
 )
 from app.services.notification_service import create_notification
 from app.services.audit_service import log_audit
+from app.schemas.schemas import EWasteUpdateRequest
 
 router = APIRouter(prefix="/ewaste", tags=["E-Waste & Green Disposal Management"])
 
@@ -371,6 +372,42 @@ def recommend_for_ewaste(
     )
     log_audit(db, "RECOMMEND_EWASTE", "EWasteItem", str(item.id), current_user, f"Recommended {item.item_name} ({item.batch_number})")
     return {"success": True, "message": f"E-Waste recommendation {batch_no} submitted for Store In-charge review.", "item": _serialize_ewaste_item(item)}
+
+
+@router.put("/{item_id}")
+def update_ewaste_item(
+    item_id: int,
+    payload: EWasteUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.SERVER, UserRole.ADMIN]))
+):
+    item = db.query(EWasteItem).filter(EWasteItem.id == item_id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="E-waste item not found")
+    if item.status in [EWasteStatus.APPROVED, EWasteStatus.DISPATCHED, EWasteStatus.RECYCLED]:
+        raise HTTPException(status_code=400, detail=f"Cannot edit condemned E-Waste record in '{item.status.value}' status")
+
+    if payload.item_name is not None and payload.item_name.strip():
+        item.item_name = payload.item_name.strip()
+    if payload.category is not None:
+        item.category = payload.category
+    if payload.serial_number is not None:
+        item.serial_number = payload.serial_number.strip() or None
+    if payload.estimated_weight_kg is not None and payload.estimated_weight_kg >= 0.1:
+        item.estimated_weight_kg = payload.estimated_weight_kg
+    if payload.hazardous_substances is not None:
+        item.hazardous_substances = payload.hazardous_substances.strip() or None
+    if payload.reason_for_condemnation is not None and payload.reason_for_condemnation.strip():
+        item.reason_for_condemnation = payload.reason_for_condemnation.strip()
+    if payload.damage_details is not None:
+        item.damage_details = payload.damage_details.strip() or None
+    if payload.condition_at_recommendation is not None:
+        item.condition_at_recommendation = payload.condition_at_recommendation.strip() or None
+
+    db.commit()
+    db.refresh(item)
+    log_audit(db, "UPDATE_EWASTE", "EWasteItem", str(item.id), current_user, f"Edited E-Waste {item.batch_number}")
+    return {"success": True, "message": "E-Waste details updated cleanly.", "item": _serialize_ewaste_item(item)}
 
 
 @router.put("/{item_id}/store-review")

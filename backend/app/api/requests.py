@@ -16,7 +16,7 @@ from app.models.models import (
     PurchaseStatus, PurchaseRequestType, AssetStatus, FaultReport, InventoryHistory
 )
 from app.schemas.schemas import (
-    PurchaseRequestCreate, PurchaseApproval, PurchaseApprovalRequest,
+    PurchaseRequestCreate, PurchaseRequestUpdate, PurchaseApproval, PurchaseApprovalRequest,
     PurchaseOrderCreate, GoodsReceiptCreate, PurchaseResponse,
     PurchaseApprovalDecisionResponse, GoodsReceiptRecordResponse,
     PurchaseStatusHistoryResponse, AssetRetireRequest, PurchaseDeliveryTrackingUpdate
@@ -274,6 +274,62 @@ def get_purchase_by_id(
         assigned_ids = [l.id for l in current_user.assigned_labs]
         if req.lab_id not in assigned_ids:
             raise HTTPException(status_code=403, detail="Not authorized to view requests for this laboratory")
+    return _format_purchase_response(req)
+
+
+@router.put("/{request_id}", response_model=PurchaseResponse)
+def update_purchase_request(
+    request_id: int,
+    payload: PurchaseRequestUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles([UserRole.SERVER, UserRole.ADMIN]))
+):
+    req = db.query(PurchaseRequest).filter(PurchaseRequest.id == request_id).first()
+    if not req:
+        raise HTTPException(status_code=404, detail="Purchase request not found")
+    if req.status in [PurchaseStatus.RECEIVED, PurchaseStatus.PROCURED, PurchaseStatus.CLOSED, PurchaseStatus.CANCELLED, PurchaseStatus.REJECTED]:
+        raise HTTPException(status_code=400, detail=f"Cannot edit purchase request in '{req.status.value}' status")
+
+    if payload.request_type:
+        for t in PurchaseRequestType:
+            if t.value.lower() == payload.request_type.lower() or t.name.lower() == payload.request_type.lower():
+                req.request_type = t
+                break
+    if payload.item_name is not None and payload.item_name.strip():
+        req.item_name = payload.item_name.strip()
+    if payload.description is not None:
+        req.description = payload.description.strip() or None
+    if payload.category is not None and payload.category.strip():
+        req.category = payload.category.strip()
+    if payload.unit is not None and payload.unit.strip():
+        req.unit = payload.unit.strip()
+    if payload.quantity is not None and payload.quantity >= 1:
+        req.quantity = payload.quantity
+        req.quantity_outstanding = max(0, req.quantity - (req.quantity_received or 0))
+    if payload.estimated_unit_cost is not None:
+        req.estimated_unit_cost = payload.estimated_unit_cost
+    if req.estimated_unit_cost is not None:
+        req.estimated_total_cost = round(req.estimated_unit_cost * req.quantity, 2)
+        req.estimated_cost = req.estimated_total_cost
+    if payload.justification is not None and payload.justification.strip():
+        req.justification = payload.justification.strip()
+    if payload.supplier_name is not None:
+        req.supplier_name = payload.supplier_name.strip() or None
+    if payload.supplier_contact is not None:
+        req.supplier_contact = payload.supplier_contact.strip() or None
+    if payload.quotation_ref is not None:
+        req.quotation_ref = payload.quotation_ref.strip() or None
+
+    _log_purchase_history(
+        db, req, current_user,
+        action="Edited Purchase Request",
+        prev_status=req.status.value,
+        new_status=req.status.value,
+        reason="Purchase request details updated"
+    )
+    db.commit()
+    db.refresh(req)
+    log_audit(db, "UPDATE_PURCHASE", "PurchaseRequest", str(req.id), current_user, f"Updated {req.request_number}")
     return _format_purchase_response(req)
 
 @router.post("", response_model=PurchaseResponse)

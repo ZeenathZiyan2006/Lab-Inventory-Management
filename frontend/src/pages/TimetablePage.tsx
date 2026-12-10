@@ -9,7 +9,8 @@ import {
   AlertCircle,
   Wrench,
   CheckCircle,
-  X
+  X,
+  Edit2
 } from 'lucide-react';
 
 interface TimetableSlot {
@@ -33,6 +34,7 @@ export const TimetablePage: React.FC = () => {
 
   // Modal
   const [showBookModal, setShowBookModal] = useState(false);
+  const [editingSlotId, setEditingSlotId] = useState<number | null>(null);
   const [day, setDay] = useState('Monday');
   const [startTime, setStartTime] = useState('09:00');
   const [endTime, setEndTime] = useState('11:00');
@@ -65,21 +67,30 @@ export const TimetablePage: React.FC = () => {
     e.preventDefault();
     setErrorMsg(null);
     try {
-      await apiRequest('/timetable', {
-        method: 'POST',
-        body: JSON.stringify({
-          lab_id: selectedLab,
-          day_of_week: day,
-          start_time: startTime,
-          end_time: endTime,
-          subject: subject.trim(),
-          batch_or_class: batch.trim(),
-          instructor_name: instructor.trim(),
-          is_maintenance: isMaintenance,
-          notes: notes.trim() || undefined
-        })
-      });
+      const payload = {
+        lab_id: selectedLab,
+        day_of_week: day,
+        start_time: startTime,
+        end_time: endTime,
+        subject: subject.trim(),
+        batch_or_class: batch.trim(),
+        instructor_name: instructor.trim(),
+        is_maintenance: isMaintenance,
+        notes: notes.trim() || undefined
+      };
+      if (editingSlotId) {
+        await apiRequest(`/timetable/${editingSlotId}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload)
+        });
+      } else {
+        await apiRequest('/timetable', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+      }
       setShowBookModal(false);
+      setEditingSlotId(null);
       setSubject('');
       loadSlots();
     } catch (err: any) {
@@ -142,6 +153,7 @@ export const TimetablePage: React.FC = () => {
           {canBook && (
             <button
               onClick={() => {
+                setEditingSlotId(null);
                 setShowBookModal(true);
                 setErrorMsg(null);
               }}
@@ -182,15 +194,38 @@ export const TimetablePage: React.FC = () => {
                           : 'border-cyan-500/30 bg-[#06142E]/80 text-white hover:border-cyan-400/60 shadow-sm'
                       }`}
                     >
-                      <div className="flex justify-between items-start">
+                      <div className="flex justify-between items-start gap-2">
                         <span className={`font-bold text-xs leading-snug ${s.is_maintenance ? 'text-amber-200' : 'text-white'}`}>
                           {s.subject}
                         </span>
-                        {s.is_maintenance && (
-                          <span className="bg-amber-500/25 text-amber-300 border border-amber-400/50 text-[10px] px-2 py-0.5 rounded-md font-bold flex items-center shrink-0 ml-2">
-                            <Wrench className="h-3 w-3 mr-1 inline" /> Maintenance
-                          </span>
-                        )}
+                        <div className="flex items-center gap-1 shrink-0">
+                          {s.is_maintenance && (
+                            <span className="bg-amber-500/25 text-amber-300 border border-amber-400/50 text-[10px] px-2 py-0.5 rounded-md font-bold flex items-center">
+                              <Wrench className="h-3 w-3 mr-1 inline" /> Maintenance
+                            </span>
+                          )}
+                          {canBook && (
+                            <button
+                              onClick={() => {
+                                setEditingSlotId(s.id);
+                                setDay(s.day_of_week);
+                                setStartTime(s.start_time);
+                                setEndTime(s.end_time);
+                                setSubject(s.subject);
+                                setBatch(s.batch_or_class);
+                                setInstructor(s.instructor_name);
+                                setIsMaintenance(s.is_maintenance);
+                                setNotes(s.notes || '');
+                                setErrorMsg(null);
+                                setShowBookModal(true);
+                              }}
+                              className="px-2 py-0.5 bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-200 border border-cyan-400/40 rounded-md text-[10px] font-semibold"
+                              title="Edit Timetable Slot"
+                            >
+                              <Edit2 className="h-3 w-3 inline mr-0.5" />Edit
+                            </button>
+                          )}
+                        </div>
                       </div>
                       
                       <div className={`flex items-center space-x-1.5 text-[11px] font-semibold ${s.is_maintenance ? 'text-amber-300' : 'text-cyan-300'}`}>
@@ -232,7 +267,7 @@ export const TimetablePage: React.FC = () => {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="bg-[#0A1633] text-white p-4.5 px-6 flex justify-between items-center border-b border-cyan-500/20">
-              <h3 className="font-bold text-sm tracking-wide text-white">Schedule Laboratory Session</h3>
+              <h3 className="font-bold text-sm tracking-wide text-white">{editingSlotId ? 'Edit Laboratory Session' : 'Schedule Laboratory Session'}</h3>
               <button 
                 onClick={() => setShowBookModal(false)} 
                 className="text-slate-400 hover:text-white p-1 rounded-lg transition"

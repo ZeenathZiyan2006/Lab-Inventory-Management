@@ -23,7 +23,8 @@ import {
   CheckCircle2,
   Trash2,
   AlertOctagon,
-  ArrowRight
+  ArrowRight,
+  Edit2
 } from 'lucide-react';
 
 export const PURCHASE_TYPES = ['New Purchase', 'Replenishment', 'Replacement'];
@@ -228,6 +229,39 @@ export const RequestsPage: React.FC = () => {
   const [trkInspection, setTrkInspection] = useState('');
   const [trkInstallation, setTrkInstallation] = useState('');
   const [trkNotes, setTrkNotes] = useState('');
+
+  // --- Edit Purchase Request State ---
+  const [editingRequest, setEditingRequest] = useState<PurchaseItem | null>(null);
+  const [edReqItemName, setEdReqItemName] = useState('');
+  const [edReqCategory, setEdReqCategory] = useState('');
+  const [edReqQty, setEdReqQty] = useState(1);
+  const [edReqUnitCost, setEdReqUnitCost] = useState('');
+  const [edReqSupplier, setEdReqSupplier] = useState('');
+  const [edReqJustification, setEdReqJustification] = useState('');
+  const [edReqQuoteRef, setEdReqQuoteRef] = useState('');
+
+  const handleSaveRequestEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingRequest) return;
+    try {
+      await apiRequest(`/requests/${editingRequest.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          item_name: edReqItemName.trim(),
+          category: edReqCategory.trim(),
+          quantity: Number(edReqQty),
+          estimated_unit_cost: edReqUnitCost !== '' ? Number(edReqUnitCost) : undefined,
+          supplier_name: edReqSupplier.trim() || undefined,
+          quotation_ref: edReqQuoteRef.trim() || undefined,
+          justification: edReqJustification.trim(),
+        }),
+      });
+      setEditingRequest(null);
+      loadRequests();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
 
   const isStoreInCharge = user?.role === 'SERVER';
   const isHOD = user?.role === 'HOD';
@@ -822,11 +856,31 @@ export const RequestsPage: React.FC = () => {
                             setSelectedDetail(req);
                           }
                         }}
-                        className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-medium transition"
+                        className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-lg text-[11px] font-medium transition"
                       >
                         <Eye className="h-3 w-3 inline mr-1" />
                         Details
                       </button>
+
+                      {/* Edit Purchase Request — Store In-charge / Admin */}
+                      {(isStoreInCharge || isAdmin) && !['Received', 'Procured', 'Closed', 'Cancelled', 'Rejected'].includes(req.status) && (
+                        <button
+                          onClick={() => {
+                            setEditingRequest(req);
+                            setEdReqItemName(req.item_name || '');
+                            setEdReqCategory(req.category || 'Computing');
+                            setEdReqQty(req.quantity || 1);
+                            setEdReqUnitCost(req.estimated_unit_cost != null ? String(req.estimated_unit_cost) : '');
+                            setEdReqSupplier(req.supplier_name || '');
+                            setEdReqQuoteRef(req.quotation_ref || '');
+                            setEdReqJustification(req.justification || '');
+                          }}
+                          className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-lg text-[11px] font-semibold transition"
+                        >
+                          <Edit2 className="h-3 w-3 inline mr-1" />
+                          Edit
+                        </button>
+                      )}
 
                       {/* Approver Review (HOD / Principal) */}
                       {isApprover && (req.status === 'Pending Approval' || req.status === 'Under Review') && (
@@ -1759,6 +1813,56 @@ export const RequestsPage: React.FC = () => {
                 <button onClick={handleDeliveryTrackingSubmit} className="px-4 py-2 bg-cyan-700 hover:bg-cyan-800 text-white rounded-xl font-semibold">Save Tracking Update</button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: EDIT PURCHASE REQUEST */}
+      {editingRequest && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200">
+            <div className="bg-navy-900 text-white p-4 flex justify-between items-center">
+              <h3 className="font-semibold text-sm">Edit Purchase Request: {editingRequest.request_number}</h3>
+              <button onClick={() => setEditingRequest(null)}><X className="h-5 w-5" /></button>
+            </div>
+            <form onSubmit={handleSaveRequestEdit} className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Item Name *</label>
+                <input type="text" required value={edReqItemName} onChange={(e) => setEdReqItemName(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Category *</label>
+                  <input type="text" required value={edReqCategory} onChange={(e) => setEdReqCategory(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Quantity *</label>
+                  <input type="number" min="1" required value={edReqQty} onChange={(e) => setEdReqQty(Number(e.target.value))} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Unit Cost (₹)</label>
+                  <input type="number" min="0" value={edReqUnitCost} onChange={(e) => setEdReqUnitCost(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Supplier Name</label>
+                  <input type="text" value={edReqSupplier} onChange={(e) => setEdReqSupplier(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Quotation Ref #</label>
+                  <input type="text" value={edReqQuoteRef} onChange={(e) => setEdReqQuoteRef(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Justification *</label>
+                <textarea rows={2} required value={edReqJustification} onChange={(e) => setEdReqJustification(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              </div>
+              <div className="pt-2 flex justify-end gap-2">
+                <button type="button" onClick={() => setEditingRequest(null)} className="px-4 py-2 bg-slate-100 rounded-xl font-semibold">Cancel</button>
+                <button type="submit" className="px-4 py-2 bg-navy-900 text-white rounded-xl font-semibold">Save Changes</button>
+              </div>
+            </form>
           </div>
         </div>
       )}

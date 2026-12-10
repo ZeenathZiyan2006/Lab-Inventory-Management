@@ -75,3 +75,42 @@ def create_slot(
 
     log_audit(db, "CREATE_TIMETABLE_SLOT", "TimetableSlot", str(slot.id), current_user, f"Scheduled {slot.subject} in Lab {slot.lab_id}")
     return slot
+
+
+@router.put("/{slot_id}", response_model=TimetableSlotResponse)
+def update_slot(
+    slot_id: int,
+    payload: TimetableSlotCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.SERVER, UserRole.ADMIN]))
+):
+    slot = db.query(TimetableSlot).filter(TimetableSlot.id == slot_id).first()
+    if not slot:
+        raise HTTPException(status_code=404, detail="Timetable slot not found")
+
+    overlapping = db.query(TimetableSlot).filter(
+        TimetableSlot.id != slot.id,
+        TimetableSlot.lab_id == payload.lab_id,
+        TimetableSlot.day_of_week == payload.day_of_week,
+        TimetableSlot.start_time < payload.end_time,
+        TimetableSlot.end_time > payload.start_time
+    ).first()
+    if overlapping:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Time slot collision with '{overlapping.subject}' ({overlapping.start_time}-{overlapping.end_time})."
+        )
+
+    slot.lab_id = payload.lab_id
+    slot.day_of_week = payload.day_of_week
+    slot.start_time = payload.start_time
+    slot.end_time = payload.end_time
+    slot.subject = payload.subject.strip()
+    slot.batch_or_class = payload.batch_or_class.strip()
+    slot.instructor_name = payload.instructor_name.strip()
+    slot.is_maintenance = payload.is_maintenance
+    slot.notes = payload.notes
+    db.commit()
+    db.refresh(slot)
+    log_audit(db, "UPDATE_TIMETABLE_SLOT", "TimetableSlot", str(slot.id), current_user, f"Updated slot {slot.subject} in Lab {slot.lab_id}")
+    return slot
