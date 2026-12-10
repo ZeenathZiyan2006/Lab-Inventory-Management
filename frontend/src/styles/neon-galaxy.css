@@ -58,23 +58,35 @@
   color: #F1F5F9 !important;
 }
 
-/* Headings and Typography in Authenticated Pages */
+/* Headings and Typography in Authenticated Pages & Modals */
 .neon-galaxy-shell main h1:not(.assistant-isolated *),
 .neon-galaxy-shell main h2:not(.assistant-isolated *),
 .neon-galaxy-shell main h3:not(.assistant-isolated *),
 .neon-galaxy-shell main h4:not(.assistant-isolated *),
 .neon-galaxy-shell main h5:not(.assistant-isolated *),
-.neon-galaxy-shell main h6:not(.assistant-isolated *) {
+.neon-galaxy-shell main h6:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed h1:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed h2:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed h3:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed h4:not(.assistant-isolated *) {
   color: #FFFFFF !important;
 }
 
 .neon-galaxy-shell main .text-navy-950:not(.assistant-isolated *),
 .neon-galaxy-shell main .text-navy-900:not(.assistant-isolated *),
 .neon-galaxy-shell main .text-navy-800:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-slate-950:not(.assistant-isolated *),
 .neon-galaxy-shell main .text-slate-900:not(.assistant-isolated *),
 .neon-galaxy-shell main .text-slate-800:not(.assistant-isolated *),
 .neon-galaxy-shell main .text-gray-900:not(.assistant-isolated *),
-.neon-galaxy-shell main .text-gray-800:not(.assistant-isolated *) {
+.neon-galaxy-shell main .text-gray-800:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-zinc-900:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-zinc-800:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-navy-900:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-navy-800:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-slate-950:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-slate-900:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-slate-800:not(.assistant-isolated *) {
   color: #F8FAFC !important;
 }
 
@@ -82,13 +94,118 @@
 .neon-galaxy-shell main .text-navy-600:not(.assistant-isolated *),
 .neon-galaxy-shell main .text-slate-700:not(.assistant-isolated *),
 .neon-galaxy-shell main .text-slate-600:not(.assistant-isolated *),
-.neon-galaxy-shell main .text-gray-700:not(.assistant-isolated *) {
-  color: #CBD5E1 !important;
+.neon-galaxy-shell main .text-gray-700:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-zinc-700:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-navy-700:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-slate-700:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-slate-600:not(.assistant-isolated *) {
+  color: #E2E8F0 !important;
 }
 
 .neon-galaxy-shell main .text-slate-500:not(.assistant-isolated *),
-.neon-galaxy-shell main .text-slate-400:not(.assistant-isolated *) {
-  color: #94A3B8 !important;
+.neon-galaxy-shell main .text-slate-400:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-slate-500:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-slate-400:not(.assistant-isolated *) {
+  color: #CBD5E1 !important;
+}
+
+/* Luminous high-contrast hues so dark Tailwind text never vanishes on dark surfaces */
+.neon-galaxy-shell main .text-cyan-600:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-cyan-700:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-cyan-800:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-cyan-900:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-cyan-950:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-cyan-600:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-cyan-700:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-cyan-800:not(.assistant-isolated *) {
+  color: #67E8F9 !important;
+}
+
+.neon-galaxy-shell main .text-blue-600:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-blue-700:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-blue-800:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-blue-900:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-sky-800:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-blue-600:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-blue-700:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-blue-800:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-blue-900:not(.assistant-isolated *) {
+  color: #93C5FD !important;
+}
+
+.neon-galaxy-shell main .text-indigo-600:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-indigo-700:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-indigo-800:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-indigo-900:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-indigo-950:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-indigo-700:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-indigo-800:not(.assistant-isolated *) {
+  color: #C7D2FE !important;
+}
+
+.neon-galaxy-shell main .text-emerald-600:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-emerald-700:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-emerald-800:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-emerald-900:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-emerald-950:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-emerald-700:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-emerald-800:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-emerald-900:not(.assistant-isolated *) {
+  color: #6EE7B7 !important;
+}
+
+.neon-galaxy-shell main .text-teal-700:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-teal-800:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-teal-900:not(.assistant-isolated *) {
+  color: #5EEAD4 !important;
+}
+
+.neon-galaxy-shell main .text-amber-600:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-amber-700:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-amber-800:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-amber-900:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-amber-950:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-amber-700:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-amber-800:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-amber-900:not(.assistant-isolated *) {
+  color: #FCD34D !important;
+}
+
+.neon-galaxy-shell main .text-orange-600:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-orange-700:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-orange-800:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-orange-900:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-orange-950:not(.assistant-isolated *) {
+  color: #FDBA74 !important;
+}
+
+.neon-galaxy-shell main .text-rose-600:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-rose-700:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-rose-800:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-rose-900:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-rose-700:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-rose-800:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .text-rose-900:not(.assistant-isolated *) {
+  color: #FDA4AF !important;
+}
+
+.neon-galaxy-shell main .text-purple-600:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-purple-700:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-purple-800:not(.assistant-isolated *),
+.neon-galaxy-shell main .text-purple-900:not(.assistant-isolated *) {
+  color: #D8B4FE !important;
+}
+
+/* Preserve white text on solid dark buttons when colored text utilities appear elsewhere */
+.neon-galaxy-shell button.text-white,
+.neon-galaxy-shell button[class*="bg-indigo-600"],
+.neon-galaxy-shell button[class*="bg-indigo-700"],
+.neon-galaxy-shell button[class*="bg-emerald-600"],
+.neon-galaxy-shell button[class*="bg-emerald-700"],
+.neon-galaxy-shell button[class*="bg-rose-600"],
+.neon-galaxy-shell button[class*="bg-blue-700"],
+.neon-galaxy-shell button[class*="bg-navy-900"] {
+  color: #FFFFFF !important;
 }
 
 .neon-galaxy-shell main .border-slate-200:not(.assistant-isolated *),
@@ -166,8 +283,16 @@
 .neon-galaxy-shell main [class*="hover:bg-slate-50"]:hover,
 .neon-galaxy-shell main [class*="hover:bg-gray-50"]:hover,
 .neon-galaxy-shell main [class*="hover:bg-slate-100"]:hover,
-.neon-galaxy-shell main [class*="hover:bg-gray-100"]:hover {
-  background-color: rgba(0, 240, 255, 0.12) !important;
+.neon-galaxy-shell main [class*="hover:bg-slate-200"]:hover,
+.neon-galaxy-shell main [class*="hover:bg-gray-100"]:hover,
+.neon-galaxy-shell main [class*="hover:bg-indigo-100"]:hover,
+.neon-galaxy-shell main [class*="hover:bg-cyan-100"]:hover,
+.neon-galaxy-shell main [class*="hover:bg-blue-100"]:hover,
+.neon-galaxy-shell main [class*="hover:bg-amber-100"]:hover,
+.neon-galaxy-shell main [class*="hover:bg-emerald-100"]:hover,
+.neon-galaxy-shell main [class*="hover:bg-rose-100"]:hover,
+.neon-galaxy-shell main [class*="hover:bg-navy-100"]:hover {
+  background-color: rgba(14, 116, 144, 0.42) !important;
   color: #FFFFFF !important;
 }
 
@@ -198,24 +323,57 @@
 /* Inputs, Selects, and Textareas */
 .neon-galaxy-shell main input:not(.assistant-isolated *),
 .neon-galaxy-shell main select:not(.assistant-isolated *),
-.neon-galaxy-shell main textarea:not(.assistant-isolated *) {
+.neon-galaxy-shell main textarea:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed input:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed select:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed textarea:not(.assistant-isolated *) {
   background-color: rgba(4, 9, 24, 0.95) !important;
-  border: 1px solid rgba(0, 240, 255, 0.3) !important;
+  border: 1px solid rgba(0, 240, 255, 0.35) !important;
   color: #F8FAFC !important;
   border-radius: 0.75rem !important;
 }
 
+.neon-galaxy-shell main input::placeholder,
+.neon-galaxy-shell main textarea::placeholder,
+.neon-galaxy-shell .fixed input::placeholder,
+.neon-galaxy-shell .fixed textarea::placeholder {
+  color: #94A3B8 !important;
+  opacity: 1 !important;
+}
+
 .neon-galaxy-shell main input:focus:not(.assistant-isolated *),
 .neon-galaxy-shell main select:focus:not(.assistant-isolated *),
-.neon-galaxy-shell main textarea:focus:not(.assistant-isolated *) {
+.neon-galaxy-shell main textarea:focus:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed input:focus:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed select:focus:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed textarea:focus:not(.assistant-isolated *) {
   border-color: #00F0FF !important;
   box-shadow: 0 0 12px rgba(0, 240, 255, 0.45) !important;
   outline: none !important;
 }
 
+/* Secondary & Action Pill Buttons */
+.neon-galaxy-shell main button.bg-slate-100:not(.assistant-isolated *),
+.neon-galaxy-shell main button.bg-slate-200:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed button.bg-slate-100:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed button.bg-slate-200:not(.assistant-isolated *) {
+  background-color: rgba(15, 31, 68, 0.92) !important;
+  border: 1px solid rgba(56, 189, 248, 0.42) !important;
+  color: #F8FAFC !important;
+}
+
+.neon-galaxy-shell main button.bg-navy-50:not(.assistant-isolated *),
+.neon-galaxy-shell main .bg-navy-50:not(.assistant-isolated *),
+.neon-galaxy-shell main .bg-navy-100:not(.assistant-isolated *) {
+  background-color: rgba(15, 35, 78, 0.82) !important;
+  border: 1px solid rgba(56, 189, 248, 0.45) !important;
+  color: #E0F2FE !important;
+}
+
 /* Primary Action Buttons across all pages */
 .neon-galaxy-shell main button.bg-navy-900:not(.assistant-isolated *),
-.neon-galaxy-shell main button.bg-\[\#0B192C\]:not(.assistant-isolated *) {
+.neon-galaxy-shell main button.bg-\[\#0B192C\]:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed button.bg-navy-900:not(.assistant-isolated *) {
   background: linear-gradient(135deg, #0284C7 0%, #2563EB 100%) !important;
   border: 1px solid rgba(0, 240, 255, 0.4) !important;
   color: #FFFFFF !important;
@@ -223,51 +381,91 @@
 }
 
 .neon-galaxy-shell main button.bg-navy-900:hover:not(.assistant-isolated *),
-.neon-galaxy-shell main button.bg-\[\#0B192C\]:hover:not(.assistant-isolated *) {
+.neon-galaxy-shell main button.bg-\[\#0B192C\]:hover:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed button.bg-navy-900:hover:not(.assistant-isolated *) {
   background: linear-gradient(135deg, #00F0FF 0%, #3B82F6 100%) !important;
   box-shadow: 0 0 18px rgba(0, 240, 255, 0.5) !important;
 }
 
-/* Status Badges */
+/* Status Badges, Pastel Tints & Tab Cards (Every light tint converted cleanly to dark translucent glass) */
 .neon-galaxy-shell main .bg-emerald-50:not(.assistant-isolated *),
-.neon-galaxy-shell main .bg-emerald-100:not(.assistant-isolated *) {
-  background-color: rgba(6, 78, 59, 0.45) !important;
+.neon-galaxy-shell main .bg-emerald-100:not(.assistant-isolated *),
+.neon-galaxy-shell main .bg-emerald-200:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .bg-emerald-50:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .bg-emerald-100:not(.assistant-isolated *) {
+  background-color: rgba(6, 78, 59, 0.52) !important;
   border: 1px solid rgba(16, 185, 129, 0.6) !important;
-  color: #6EE7B7 !important;
-  box-shadow: 0 0 8px rgba(16, 185, 129, 0.3) !important;
+  color: #A7F3D0 !important;
 }
 
 .neon-galaxy-shell main .bg-rose-50:not(.assistant-isolated *),
-.neon-galaxy-shell main .bg-rose-100:not(.assistant-isolated *) {
-  background-color: rgba(136, 19, 55, 0.45) !important;
+.neon-galaxy-shell main .bg-rose-50\/40:not(.assistant-isolated *),
+.neon-galaxy-shell main .bg-rose-100:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .bg-rose-50:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .bg-rose-100:not(.assistant-isolated *) {
+  background-color: rgba(136, 19, 55, 0.48) !important;
   border: 1px solid rgba(244, 63, 94, 0.6) !important;
-  color: #FDA4AF !important;
-  box-shadow: 0 0 8px rgba(244, 63, 94, 0.3) !important;
+  color: #FECDD3 !important;
 }
 
 .neon-galaxy-shell main .bg-amber-50:not(.assistant-isolated *),
-.neon-galaxy-shell main .bg-amber-100:not(.assistant-isolated *) {
-  background-color: rgba(120, 53, 15, 0.45) !important;
+.neon-galaxy-shell main .bg-amber-50\/40:not(.assistant-isolated *),
+.neon-galaxy-shell main .bg-amber-100:not(.assistant-isolated *),
+.neon-galaxy-shell main .bg-orange-50:not(.assistant-isolated *),
+.neon-galaxy-shell main .bg-orange-100:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .bg-amber-50:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .bg-amber-100:not(.assistant-isolated *) {
+  background-color: rgba(120, 53, 15, 0.50) !important;
   border: 1px solid rgba(245, 158, 11, 0.6) !important;
-  color: #FCD34D !important;
-  box-shadow: 0 0 8px rgba(245, 158, 11, 0.3) !important;
+  color: #FDE68A !important;
 }
 
 .neon-galaxy-shell main .bg-blue-50:not(.assistant-isolated *),
 .neon-galaxy-shell main .bg-blue-100:not(.assistant-isolated *),
-.neon-galaxy-shell main .bg-cyan-50:not(.assistant-isolated *) {
-  background-color: rgba(30, 58, 138, 0.45) !important;
-  border: 1px solid rgba(59, 130, 246, 0.6) !important;
-  color: #93C5FD !important;
-  box-shadow: 0 0 8px rgba(0, 240, 255, 0.3) !important;
+.neon-galaxy-shell main .bg-cyan-50:not(.assistant-isolated *),
+.neon-galaxy-shell main .bg-cyan-100:not(.assistant-isolated *),
+.neon-galaxy-shell main .bg-sky-100:not(.assistant-isolated *),
+.neon-galaxy-shell main .bg-teal-100:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .bg-blue-50:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .bg-blue-100:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .bg-cyan-50:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .bg-cyan-100:not(.assistant-isolated *) {
+  background-color: rgba(21, 50, 118, 0.55) !important;
+  border: 1px solid rgba(56, 189, 248, 0.6) !important;
+  color: #BAE6FD !important;
+}
+
+.neon-galaxy-shell main .bg-indigo-50:not(.assistant-isolated *),
+.neon-galaxy-shell main .bg-indigo-100:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .bg-indigo-50:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .bg-indigo-100:not(.assistant-isolated *) {
+  background-color: rgba(49, 46, 129, 0.56) !important;
+  border: 1px solid rgba(129, 140, 248, 0.65) !important;
+  color: #E0E7FF !important;
 }
 
 .neon-galaxy-shell main .bg-purple-50:not(.assistant-isolated *),
-.neon-galaxy-shell main .bg-purple-100:not(.assistant-isolated *) {
-  background-color: rgba(88, 28, 135, 0.45) !important;
+.neon-galaxy-shell main .bg-purple-100:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .bg-purple-50:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .bg-purple-100:not(.assistant-isolated *) {
+  background-color: rgba(88, 28, 135, 0.52) !important;
   border: 1px solid rgba(168, 85, 247, 0.6) !important;
-  color: #D8B4FE !important;
-  box-shadow: 0 0 8px rgba(168, 85, 247, 0.3) !important;
+  color: #E9D5FF !important;
+}
+
+.neon-galaxy-shell main .bg-slate-200:not(.assistant-isolated *),
+.neon-galaxy-shell main .bg-slate-300:not(.assistant-isolated *),
+.neon-galaxy-shell main .bg-zinc-100:not(.assistant-isolated *),
+.neon-galaxy-shell main .bg-zinc-200:not(.assistant-isolated *),
+.neon-galaxy-shell .fixed .bg-slate-200:not(.assistant-isolated *) {
+  background-color: rgba(30, 41, 59, 0.85) !important;
+  border: 1px solid rgba(148, 163, 184, 0.45) !important;
+  color: #F1F5F9 !important;
+}
+
+/* Keep QR printable barcode matrices white so camera scanners always decode reliably */
+.neon-galaxy-shell img.bg-white {
+  background-color: #FFFFFF !important;
 }
 
 /* Modals & Dialogs throughout the Application */

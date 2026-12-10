@@ -149,6 +149,7 @@ interface AssetDetail extends Asset {
   laboratory_name?: string;
   department_name?: string;
   history: AssetHistoryEvent[];
+  active_fault?: any;
   documents?: any[];
   movements?: any[];
   previous_repair_expenses?: number;
@@ -1027,7 +1028,7 @@ export const InventoryPage: React.FC = () => {
                         <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
                           <button
                             onClick={() => handleViewDetails(asset.id)}
-                            className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-medium transition"
+                            className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-lg text-[11px] font-semibold transition"
                             title="View history & technical details"
                           >
                             <History className="h-3.5 w-3.5 inline mr-1 text-slate-500" />
@@ -1045,7 +1046,7 @@ export const InventoryPage: React.FC = () => {
                             <>
                               <button
                                 onClick={() => handleOpenEdit(asset)}
-                                className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-medium transition"
+                                className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-lg text-[11px] font-semibold transition"
                                 title="Edit asset metadata"
                               >
                                 <Edit2 className="h-3.5 w-3.5 inline mr-1 text-slate-500" />
@@ -1058,7 +1059,7 @@ export const InventoryPage: React.FC = () => {
                                   setStatusReason('');
                                   setStatusError(null);
                                 }}
-                                className="px-2 py-1 bg-navy-50 hover:bg-navy-100 text-navy-800 rounded-lg text-[11px] font-semibold transition"
+                                className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-lg text-[11px] font-semibold transition"
                               >
                                 Status
                               </button>
@@ -1369,6 +1370,30 @@ export const InventoryPage: React.FC = () => {
                   </form>
                 )}
               </div>
+
+              {/* Active Fault / Ongoing Repair Alert */}
+              {selectedAssetDetail.active_fault && (
+                <div className="p-3.5 bg-rose-50 rounded-xl border border-rose-200 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-rose-900 flex items-center space-x-1.5">
+                      <AlertTriangle className="h-4 w-4 text-rose-600" />
+                      <span>Active Fault: {selectedAssetDetail.active_fault.report_number}</span>
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
+                      {selectedAssetDetail.active_fault.status}
+                    </span>
+                  </div>
+                  <div className="font-semibold text-slate-900 text-xs">{selectedAssetDetail.active_fault.title}</div>
+                  {selectedAssetDetail.active_fault.description && (
+                    <div className="text-[11px] text-slate-700">{selectedAssetDetail.active_fault.description}</div>
+                  )}
+                  {selectedAssetDetail.active_fault.parts_requested && (
+                    <div className="text-[11px] text-amber-800 font-semibold">
+                      Part Needed / Not Working: {selectedAssetDetail.active_fault.parts_requested}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* IoT Automated Health Telemetry Section */}
               {selectedAssetDetail.telemetry && (

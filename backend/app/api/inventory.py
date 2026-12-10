@@ -379,12 +379,31 @@ def get_asset_details(
     repair_jobs = db.query(RepairJob).join(FaultReport, RepairJob.fault_id == FaultReport.id).filter(FaultReport.asset_id == asset.id).all()
     previous_repairs = sum((rj.repair_cost or 0.0) for rj in repair_jobs) + sum((m.actual_repair_cost or 0.0) for m in movements)
 
+    active_fault_dict = None
+    if active_fault:
+        active_fault_dict = {
+            "id": active_fault.id,
+            "report_number": active_fault.report_number,
+            "title": active_fault.title,
+            "fault_category": active_fault.fault_category,
+            "priority": active_fault.priority.value if hasattr(active_fault.priority, "value") else str(active_fault.priority),
+            "status": active_fault.status.value if hasattr(active_fault.status, "value") else str(active_fault.status),
+            "description": active_fault.description,
+            "condition_reported": active_fault.condition_reported,
+            "repair_workflow_stage": active_fault.repair_workflow_stage,
+            "service_provider_name": active_fault.service_provider_name,
+            "warranty_covered": active_fault.warranty_covered,
+            "parts_requested": active_fault.repair_job.parts_requested if active_fault.repair_job else None,
+            "diagnosis": active_fault.repair_job.diagnosis if active_fault.repair_job else None,
+            "created_at": active_fault.created_at.isoformat() if active_fault.created_at else None,
+        }
+
     base_dict = _asset_to_response_dict(asset)
     base_dict.update({
         "laboratory_name": asset.laboratory.name if asset.laboratory else f"Lab {asset.lab_id}",
         "department_name": asset.laboratory.department.name if (asset.laboratory and asset.laboratory.department) else "AI & DS",
         "history": history_list,
-        "active_fault": active_fault,
+        "active_fault": active_fault_dict,
         "documents": doc_list,
         "movements": movement_list,
         "previous_repair_expenses": round(float(previous_repairs), 2),
