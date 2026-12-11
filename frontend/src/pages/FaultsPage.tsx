@@ -280,6 +280,8 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
   // --- Reject / Reopen State ---
   const [rejectReason, setRejectReason] = useState('');
   const [reopenReason, setReopenReason] = useState('');
+  const [reopenError, setReopenError] = useState<string | null>(null);
+  const [reopenSubmitting, setReopenSubmitting] = useState(false);
 
   // --- Edit Fault Modal State ---
   const [editingFault, setEditingFault] = useState<FaultReport | null>(null);
@@ -797,22 +799,29 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
     }
   };
 
-  // Instructor/Admin: Reopen Ticket
-  const handleReopenTicket = async () => {
-    if (!showReopenModal || !reopenReason.trim()) {
-      alert('A justification is required to reopen this ticket.');
+  // Instructor/Server/Admin: Reopen Ticket
+  const handleReopenTicket = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setReopenError(null);
+    const trimmed = reopenReason.trim();
+    if (!showReopenModal || trimmed.length < 5) {
+      setReopenError('Please enter a justification (at least 5 characters) or select a quick reason below.');
       return;
     }
+    setReopenSubmitting(true);
     try {
       await apiRequest(`/faults/${showReopenModal.id}/reopen`, {
         method: 'POST',
-        body: JSON.stringify({ reopen_reason: reopenReason.trim() })
+        body: JSON.stringify({ reopen_reason: trimmed })
       });
       setShowReopenModal(null);
       setReopenReason('');
+      setReopenError(null);
       loadFaults();
     } catch (err: any) {
-      alert(`Reopening failed: ${err.message}`);
+      setReopenError(err.message || 'Could not reopen ticket.');
+    } finally {
+      setReopenSubmitting(false);
     }
   };
 
@@ -1322,14 +1331,15 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
                         </button>
                       )}
 
-                      {/* Instructor/Admin Reopen Ticket */}
-                      {isInstructorOrAdmin && fault.status === 'Verified and Closed' && (
+                      {/* Instructor/Server/Admin Reopen Ticket */}
+                      {isInstructorOrAdmin && (fault.status === 'Verified and Closed' || fault.status === 'Resolved') && (
                         <button
                           onClick={() => {
                             setShowReopenModal(fault);
                             setReopenReason('');
+                            setReopenError(null);
                           }}
-                          className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-lg text-[11px] font-medium transition"
+                          className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-[11px] font-semibold transition"
                         >
                           Reopen
                         </button>
@@ -2440,18 +2450,49 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <div className="p-6 space-y-4 text-xs overflow-y-auto">
+            <form onSubmit={handleReopenTicket} className="p-6 space-y-4 text-xs overflow-y-auto">
               <p className="text-slate-600">
-                Reopening a closed ticket returns it to the active fault queue. Provide technical justification.
+                Reopening a closed/resolved ticket returns it to the active fault queue. Provide technical justification (minimum 5 characters).
               </p>
+
+              {reopenError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-medium">
+                  {reopenError}
+                </div>
+              )}
+
+              <div>
+                <span className="block font-semibold text-slate-700 mb-1.5">Quick Reasons (click to fill):</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    'Same issue reoccurred after repair',
+                    'Equipment still not powering on cleanly',
+                    'Additional faulty part detected during lab check',
+                  ].map((preset) => (
+                    <button
+                      type="button"
+                      key={preset}
+                      onClick={() => {
+                        setReopenReason(preset);
+                        setReopenError(null);
+                      }}
+                      className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-[11px] text-slate-700 transition"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Justification for Reopening *</label>
                 <textarea
                   rows={3}
-                  required
                   value={reopenReason}
-                  onChange={(e) => setReopenReason(e.target.value)}
+                  onChange={(e) => {
+                    setReopenReason(e.target.value);
+                    if (reopenError) setReopenError(null);
+                  }}
                   placeholder="e.g. Same thermal shutdown occurred again during next morning lab session..."
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-navy-600"
                 />
@@ -2459,19 +2500,21 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
 
               <div className="pt-2 flex justify-end space-x-2">
                 <button
+                  type="button"
                   onClick={() => setShowReopenModal(null)}
                   className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-medium transition"
                 >
                   Cancel
                 </button>
                 <button
-                  onClick={handleReopenTicket}
-                  className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-semibold transition"
+                  type="submit"
+                  disabled={reopenSubmitting}
+                  className="px-4 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white rounded-xl font-semibold transition"
                 >
-                  Reopen Ticket
+                  {reopenSubmitting ? 'Reopening...' : 'Reopen Ticket'}
                 </button>
               </div>
-            </div>
+            </form>
           </div>
         </div>
       )}

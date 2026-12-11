@@ -438,7 +438,7 @@ def update_fault_report(
 def review_fault_ticket(
     fault_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.ADMIN, UserRole.LAB_INSTRUCTOR]))
+    current_user: User = Depends(require_roles([UserRole.ADMIN, UserRole.LAB_INSTRUCTOR, UserRole.SERVER]))
 ):
     fault = db.query(FaultReport).filter(FaultReport.id == fault_id).first()
     if not fault:
@@ -461,7 +461,7 @@ def assign_technician(
     fault_id: int,
     payload: RepairJobAssign,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.ADMIN, UserRole.LAB_INSTRUCTOR]))
+    current_user: User = Depends(require_roles([UserRole.ADMIN, UserRole.LAB_INSTRUCTOR, UserRole.SERVER]))
 ):
     fault = db.query(FaultReport).filter(FaultReport.id == fault_id).first()
     if not fault:
@@ -666,7 +666,7 @@ def verify_repair_completion(
     repair_id: int,
     payload: RepairJobVerify,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.ADMIN]))
+    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.SERVER, UserRole.ADMIN]))
 ):
     repair = db.query(RepairJob).filter(RepairJob.id == repair_id).first()
     if not repair:
@@ -759,7 +759,7 @@ def reject_fault_ticket(
     fault_id: int,
     payload: FaultRejectRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.ADMIN]))
+    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.SERVER, UserRole.ADMIN]))
 ):
     fault = db.query(FaultReport).filter(FaultReport.id == fault_id).first()
     if not fault:
@@ -806,7 +806,7 @@ def reopen_fault_ticket(
     fault_id: int,
     payload: FaultReopenRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.ADMIN]))
+    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.SERVER, UserRole.ADMIN]))
 ):
     fault = db.query(FaultReport).filter(FaultReport.id == fault_id).first()
     if not fault:
