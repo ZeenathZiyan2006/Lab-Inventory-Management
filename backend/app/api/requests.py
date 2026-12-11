@@ -7,13 +7,15 @@ import os
 import shutil
 import csv
 import io
+import json
 from datetime import datetime
 from app.core.database import get_db
 from app.core.permissions import get_current_user, require_roles, verify_lab_access
 from app.models.models import (
     PurchaseRequest, PurchaseApprovalDecision, GoodsReceiptRecord, PurchaseStatusHistory,
     StockMovementLedger, Asset, BulkInventory, Laboratory, User, UserRole,
-    PurchaseStatus, PurchaseRequestType, AssetStatus, FaultReport, InventoryHistory
+    PurchaseStatus, PurchaseRequestType, AssetStatus, FaultReport, InventoryHistory,
+    EquipmentAllocationRecord, EWasteItem
 )
 from app.schemas.schemas import (
     PurchaseRequestCreate, PurchaseRequestUpdate, PurchaseApproval, PurchaseApprovalRequest,
@@ -152,7 +154,15 @@ def _format_purchase_response(req: PurchaseRequest) -> PurchaseResponse:
         inspection_status=req.inspection_status,
         installation_status=req.installation_status,
         warranty_duration=req.warranty_duration,
-        guarantee_duration=req.guarantee_duration
+        guarantee_duration=req.guarantee_duration,
+        specifications=req.specifications,
+        is_high_value=bool(req.is_high_value),
+        purchase_report_snapshot=(
+            json.loads(req.purchase_report_snapshot)
+            if req.purchase_report_snapshot and isinstance(req.purchase_report_snapshot, str)
+            else req.purchase_report_snapshot
+        ),
+        invoice_number=req.invoice_number,
     )
 
 @router.get("", response_model=List[PurchaseResponse])
@@ -193,6 +203,156 @@ def get_purchase_requests(
 
     return [_format_purchase_response(r) for r in requests]
 
+
+def _build_purchase_item_context(db: Session, item_name: str, lab_id: Optional[int] = None) -> dict:
+    """Compute live stock, usage, defective/e-waste counts, and actual historical purchase records for an item."""
+    q = (item_name or "").strip()
+    if not q:
+        return {
+            "item_name": "",
+            "total_stock": 0,
+            "currently_used": 0,
+            "available_stock": 0,
+            "defective_quantity": 0,
+            "ewaste_quantity": 0,
+            "has_previous_record": False,
+            "previous_purchase_message": "No Previous Purchase Record",
+            "previous_purchase": None,
+        }
+
+    pattern = f"%{q}%"
+    matching_assets = db.query(Asset).filter(Asset.name.ilike(pattern)).all()
+    matching_bulks = db.query(BulkInventory).filter(BulkInventory.name.ilike(pattern)).all()
+
+    ewaste_asset_ids = {
+        ew.asset_id for ew in db.query(EWasteItem).filter(EWasteItem.asset_id.isnot(None)).all()
+    }
+
+    active_allocs = db.query(EquipmentAllocationRecord).filter(
+        EquipmentAllocationRecord.returned_date.is_(None),
+        EquipmentAllocationRecord.availability_status == "In Use"
+    ).all()
+    active_asset_alloc_ids = {a.asset_id for a in active_allocs if a.asset_id}
+    bulk_alloc_qty = {}
+    for a in active_allocs:
+        if a.bulk_id:
+            bulk_alloc_qty[a.bulk_id] = bulk_alloc_qty.get(a.bulk_id, 0) + 1
+
+    ewaste_count = 0
+    active_assets_count = 0
+    defective_assets_count = 0
+    used_assets_count = 0
+    usable_available_assets = 0
+
+    for a in matching_assets:
+        cond_low = (a.condition or "").strip().lower()
+        is_ew = (not a.is_active) or a.status == AssetStatus.RETIRED or cond_low == "e-waste" or a.id in ewaste_asset_ids
+        if is_ew:
+            ewaste_count += 1
+            continue
+        active_assets_count += 1
+        is_defective = (a.status in [AssetStatus.FAULT_REPORTED, AssetStatus.DAMAGED, AssetStatus.UNDER_REPAIR]) or (
+            cond_low in ["not working", "repair required", "beyond repair", "faulty", "under maintenance"]
+        )
+        if is_defective:
+            defective_assets_count += 1
+        is_used = (a.id in active_asset_alloc_ids) or ((a.location_status or "") == "In Use")
+        if is_used:
+            used_assets_count += 1
+        if not is_defective and not is_used:
+            usable_available_assets += 1
+
+    bulk_total = 0
+    bulk_working = 0
+    bulk_used = 0
+    bulk_defective = 0
+    for b in matching_bulks:
+        bulk_total += (b.total_quantity or 0)
+        w = b.working_quantity or 0
+        bulk_working += w
+        in_use_b = bulk_alloc_qty.get(b.id, 0)
+        bulk_used += min(w, in_use_b) if w > 0 else in_use_b
+        bulk_defective += (b.damaged_quantity or 0) + (b.under_repair_quantity or 0)
+
+    total_stock = active_assets_count + bulk_total
+    currently_used = used_assets_count + bulk_used
+    defective_quantity = defective_assets_count + bulk_defective
+    available_stock = usable_available_assets + max(0, bulk_working - bulk_used)
+
+    # Real historical purchase lookup (PurchaseRequest first, then Assets with purchase info)
+    prev_prs = db.query(PurchaseRequest).filter(
+        PurchaseRequest.item_name.ilike(pattern),
+        ~PurchaseRequest.status.in_([
+            PurchaseStatus.DRAFT, PurchaseStatus.REJECTED,
+            PurchaseStatus.HOD_REJECTED, PurchaseStatus.PRINCIPAL_REJECTED
+        ])
+    ).order_by(PurchaseRequest.ordered_at.desc(), PurchaseRequest.created_at.desc()).all()
+
+    prev_info = None
+    for pr in prev_prs:
+        has_cost_or_vendor = (pr.ordered_cost is not None) or (pr.estimated_total_cost is not None) or (pr.estimated_cost is not None) or bool(pr.supplier_name)
+        if pr.status in [PurchaseStatus.ORDERED, PurchaseStatus.PARTIALLY_RECEIVED, PurchaseStatus.RECEIVED, PurchaseStatus.PROCURED, PurchaseStatus.COMPLETED, PurchaseStatus.CLOSED, PurchaseStatus.APPROVED, PurchaseStatus.PURCHASE_AUTHORIZED] and has_cost_or_vendor:
+            total_c = pr.ordered_cost if pr.ordered_cost is not None else (pr.estimated_total_cost or pr.estimated_cost)
+            unit_p = pr.estimated_unit_cost or (round(total_c / pr.quantity, 2) if (total_c and pr.quantity) else None)
+            p_date = pr.ordered_at or pr.procured_at or pr.created_at
+            prev_info = {
+                "source": "Purchase Request",
+                "reference_number": pr.po_number or pr.request_number,
+                "previous_purchase_quantity": pr.quantity,
+                "previous_unit_price": unit_p,
+                "previous_total_cost": total_c,
+                "previous_supplier": pr.supplier_name or "Not Recorded",
+                "previous_supplier_contact": pr.supplier_contact or "Not Recorded",
+                "previous_purchase_date": p_date.isoformat() if p_date else None,
+            }
+            break
+
+    if not prev_info and matching_assets:
+        purchased_assets = [
+            a for a in matching_assets
+            if (a.purchase_cost is not None) or (a.purchase_date is not None) or bool(a.supplier_name)
+        ]
+        if purchased_assets:
+            purchased_assets.sort(key=lambda x: x.purchase_date or x.created_at or datetime.min, reverse=True)
+            latest = purchased_assets[0]
+            total_c = sum((a.purchase_cost or 0.0) for a in purchased_assets) if any(a.purchase_cost is not None for a in purchased_assets) else None
+            prev_info = {
+                "source": "Asset Register",
+                "reference_number": latest.po_or_invoice_number or latest.purchase_ref_number or latest.asset_id,
+                "previous_purchase_quantity": len(purchased_assets),
+                "previous_unit_price": latest.purchase_cost,
+                "previous_total_cost": total_c,
+                "previous_supplier": latest.supplier_name or "Not Recorded",
+                "previous_supplier_contact": latest.supplier_contact_person or latest.supplier_phone or latest.supplier_email or "Not Recorded",
+                "previous_purchase_date": latest.purchase_date.isoformat() if latest.purchase_date else None,
+            }
+
+    return {
+        "item_name": q,
+        "lab_id": lab_id,
+        "total_stock": total_stock,
+        "currently_used": currently_used,
+        "available_stock": available_stock,
+        "defective_quantity": defective_quantity,
+        "ewaste_quantity": ewaste_count,
+        "has_previous_record": prev_info is not None,
+        "previous_purchase_message": None if prev_info else "No Previous Purchase Record",
+        "previous_purchase": prev_info,
+    }
+
+
+@router.get("/item-context")
+def get_purchase_item_context(
+    item_name: str = Query(..., min_length=1),
+    lab_id: Optional[int] = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    if current_user.role == UserRole.EXTERNAL_HOD:
+        raise HTTPException(status_code=403, detail="External HOD access is restricted to External Lab Exchange")
+    return _build_purchase_item_context(db, item_name, lab_id)
+
+
 @router.get("/pending-approvals", response_model=List[PurchaseResponse])
 def get_pending_purchases(
     db: Session = Depends(get_db),
@@ -201,12 +361,24 @@ def get_pending_purchases(
     if current_user.role == UserRole.EXTERNAL_HOD:
         raise HTTPException(status_code=403, detail="External HOD access is restricted to External Lab Exchange")
     query = db.query(PurchaseRequest).filter(
-        PurchaseRequest.status.in_([PurchaseStatus.PENDING_APPROVAL, PurchaseStatus.UNDER_REVIEW])
+        PurchaseRequest.status.in_([
+            PurchaseStatus.PENDING_APPROVAL,
+            PurchaseStatus.SUBMITTED_TO_HOD,
+            PurchaseStatus.HOD_APPROVED,
+            PurchaseStatus.SUBMITTED_TO_PRINCIPAL,
+            PurchaseStatus.UNDER_REVIEW,
+        ])
     )
     if current_user.role == UserRole.HOD:
-        query = query.filter(PurchaseRequest.hod_approval_status == "Pending")
+        query = query.filter(
+            PurchaseRequest.hod_approval_status == "Pending",
+            PurchaseRequest.status.in_([PurchaseStatus.PENDING_APPROVAL, PurchaseStatus.SUBMITTED_TO_HOD])
+        )
     elif current_user.role == UserRole.PRINCIPAL:
-        query = query.filter(PurchaseRequest.principal_approval_status == "Pending")
+        query = query.filter(
+            PurchaseRequest.principal_approval_status == "Pending",
+            PurchaseRequest.hod_approval_status == "Approved"
+        )
 
     return [_format_purchase_response(r) for r in query.order_by(PurchaseRequest.created_at.desc()).all()]
 
@@ -361,7 +533,12 @@ def create_purchase_request(
                 req_type_enum = t
                 break
 
-    initial_status = PurchaseStatus.DRAFT if payload.is_draft else PurchaseStatus.PENDING_APPROVAL
+    is_hv = bool(payload.is_high_value) or (calc_total_cost is not None and calc_total_cost >= 25000)
+    context_snapshot = _build_purchase_item_context(db, payload.item_name, payload.lab_id)
+
+    initial_status = PurchaseStatus.DRAFT if payload.is_draft else (
+        PurchaseStatus.SUBMITTED_TO_HOD if is_hv else PurchaseStatus.PENDING_APPROVAL
+    )
     req_num = f"REQ-{datetime.utcnow().strftime('%Y%m%d')}-{uuid.uuid4().hex[:4].upper()}"
 
     request_item = PurchaseRequest(
@@ -369,6 +546,7 @@ def create_purchase_request(
         request_type=req_type_enum,
         item_name=payload.item_name.strip(),
         description=payload.description.strip() if payload.description else None,
+        specifications=payload.specifications.strip() if payload.specifications else None,
         category=payload.category,
         lab_id=payload.lab_id,
         quantity=payload.quantity,
@@ -376,6 +554,8 @@ def create_purchase_request(
         estimated_unit_cost=calc_unit_cost,
         estimated_total_cost=calc_total_cost,
         estimated_cost=calc_total_cost,
+        is_high_value=is_hv,
+        purchase_report_snapshot=json.dumps(context_snapshot),
         justification=payload.justification.strip(),
         linked_fault_id=payload.linked_fault_id,
         linked_asset_id=payload.linked_asset_id,
@@ -393,7 +573,7 @@ def create_purchase_request(
 
     _log_purchase_history(
         db, request_item, current_user,
-        action="Saved Draft" if payload.is_draft else "Submitted Purchase Request",
+        action="Saved Draft" if payload.is_draft else ("Submitted High-Value Purchase to HOD" if is_hv else "Submitted Purchase Request"),
         prev_status=None,
         new_status=initial_status.value,
         reason=request_item.justification
@@ -402,8 +582,8 @@ def create_purchase_request(
     if not payload.is_draft:
         create_notification(
             db,
-            title="New Purchase Request Submitted",
-            message=f"Purchase request {request_item.request_number} for {request_item.item_name} (Qty: {request_item.quantity}) submitted by {current_user.full_name}.",
+            title="New High-Value Purchase Request Submitted" if is_hv else "New Purchase Request Submitted",
+            message=f"Purchase request {request_item.request_number} for {request_item.item_name} (Qty: {request_item.quantity}) submitted by {current_user.full_name} for HOD review.",
             role=UserRole.HOD,
             link="/requests"
         )
@@ -412,6 +592,39 @@ def create_purchase_request(
     db.refresh(request_item)
     log_audit(db, "CREATE_PURCHASE_REQ", "PurchaseRequest", str(request_item.id), current_user, f"Created {request_item.request_number}")
     return _format_purchase_response(request_item)
+
+
+@router.post("/{request_id}/submit", response_model=PurchaseResponse)
+def submit_draft_purchase(
+    request_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    if current_user.role != UserRole.SERVER:
+        raise HTTPException(status_code=403, detail="Only Server (Store In-charge) can submit purchase drafts.")
+    req = db.query(PurchaseRequest).filter(PurchaseRequest.id == request_id).first()
+    if not req:
+        raise HTTPException(status_code=404, detail="Purchase request not found")
+    if req.status != PurchaseStatus.DRAFT:
+        raise HTTPException(status_code=400, detail=f"Only Draft requests can be submitted (current: {req.status.value})")
+
+    prev = req.status.value
+    snapshot = _build_purchase_item_context(db, req.item_name, req.lab_id)
+    req.purchase_report_snapshot = json.dumps(snapshot)
+    new_status = PurchaseStatus.SUBMITTED_TO_HOD if req.is_high_value else PurchaseStatus.PENDING_APPROVAL
+    req.status = new_status
+    _log_purchase_history(db, req, current_user, "Submitted Draft to HOD", prev, new_status.value, req.justification)
+    create_notification(
+        db,
+        title="Purchase Request Submitted to HOD",
+        message=f"Request {req.request_number} for {req.item_name} (Qty: {req.quantity}) submitted for HOD review.",
+        role=UserRole.HOD,
+        link="/requests"
+    )
+    db.commit()
+    db.refresh(req)
+    log_audit(db, "SUBMIT_PURCHASE_DRAFT", "PurchaseRequest", str(req.id), current_user, f"Submitted {req.request_number}")
+    return _format_purchase_response(req)
 
 ALLOWED_QUOTATION_EXTS = {".pdf", ".jpg", ".jpeg", ".png", ".webp", ".doc", ".docx"}
 MAX_QUOTATION_SIZE = 10 * 1024 * 1024  # 10 MB
@@ -471,8 +684,25 @@ def approve_or_reject_purchase(
     if not req:
         raise HTTPException(status_code=404, detail="Purchase request not found")
 
-    if req.status not in [PurchaseStatus.PENDING_APPROVAL, PurchaseStatus.UNDER_REVIEW, PurchaseStatus.MORE_INFO_REQUESTED]:
+    allowed_review_statuses = [
+        PurchaseStatus.PENDING_APPROVAL,
+        PurchaseStatus.SUBMITTED_TO_HOD,
+        PurchaseStatus.HOD_APPROVED,
+        PurchaseStatus.SUBMITTED_TO_PRINCIPAL,
+        PurchaseStatus.UNDER_REVIEW,
+        PurchaseStatus.MORE_INFO_REQUESTED,
+    ]
+    if req.status not in allowed_review_statuses:
         raise HTTPException(status_code=400, detail=f"Request is in '{req.status.value}' state and cannot be reviewed")
+
+    if req.hod_approval_status == "Rejected" or req.principal_approval_status == "Rejected":
+        raise HTTPException(status_code=400, detail="Rejected purchase requests cannot proceed to further approval stages.")
+
+    if current_user.role == UserRole.PRINCIPAL and req.hod_approval_status != "Approved":
+        raise HTTPException(status_code=400, detail="HOD approval is required before Principal can review this purchase request.")
+
+    if current_user.role == UserRole.HOD and req.hod_approval_status == "Approved":
+        raise HTTPException(status_code=400, detail="HOD has already approved this request; it is awaiting Principal approval.")
 
     # Anti-Self-Approval Guard: Requester cannot approve their own purchase request unless Administrator/Server
     if current_user.id == req.requested_by_id and current_user.role not in [UserRole.ADMIN, UserRole.SERVER]:
@@ -496,20 +726,49 @@ def approve_or_reject_purchase(
     )
     db.add(approval_decision)
 
+    is_hv_flow = bool(req.is_high_value) or req.status in [
+        PurchaseStatus.SUBMITTED_TO_HOD, PurchaseStatus.HOD_APPROVED, PurchaseStatus.SUBMITTED_TO_PRINCIPAL
+    ]
+
     if payload.decision.lower() == "approved":
         if current_user.role == UserRole.HOD:
             req.hod_approval_status = "Approved"
             req.hod_approved_by_id = current_user.id
             req.hod_remarks = payload.comments
 
-            # Policy check: High value purchases (e.g. > Rs 25,000) or Institutional items require Principal endorsement
+            # Policy check: High value purchases (>= Rs 25,000 or flagged high-value) require Principal endorsement
             cost = req.estimated_total_cost or req.estimated_cost or 0.0
-            if cost > 25000 and current_user.role not in [UserRole.ADMIN, UserRole.SERVER]:
-                req.status = PurchaseStatus.UNDER_REVIEW
+            if is_hv_flow or (cost >= 25000 and current_user.role not in [UserRole.ADMIN, UserRole.SERVER]):
+                if is_hv_flow:
+                    _log_purchase_history(
+                        db, req, current_user,
+                        action="HOD Approved",
+                        prev_status=prev_status,
+                        new_status=PurchaseStatus.HOD_APPROVED.value,
+                        reason=payload.comments
+                    )
+                    req.status = PurchaseStatus.SUBMITTED_TO_PRINCIPAL
+                    _log_purchase_history(
+                        db, req, current_user,
+                        action="Forwarded to Principal",
+                        prev_status=PurchaseStatus.HOD_APPROVED.value,
+                        new_status=PurchaseStatus.SUBMITTED_TO_PRINCIPAL.value,
+                        reason="Automatically forwarded after HOD approval"
+                    )
+                else:
+                    req.status = PurchaseStatus.UNDER_REVIEW
+                    _log_purchase_history(
+                        db, req, current_user,
+                        action=f"Approved by {current_user.role.value}",
+                        prev_status=prev_status,
+                        new_status=req.status.value,
+                        reason=payload.comments
+                    )
+
                 create_notification(
                     db,
-                    title="Purchase Request Escalated to Principal",
-                    message=f"Request {req.request_number} (₹{cost:,.2f}) approved by HOD and requires Principal institutional endorsement.",
+                    title="Purchase Request Forwarded to Principal",
+                    message=f"Request {req.request_number} (₹{cost:,.2f}) approved by HOD ({current_user.full_name}) and requires Principal approval.",
                     role=UserRole.PRINCIPAL,
                     link="/requests"
                 )
@@ -522,50 +781,82 @@ def approve_or_reject_purchase(
                     user_id=req.requested_by_id,
                     link="/requests"
                 )
+                _log_purchase_history(
+                    db, req, current_user,
+                    action=f"Approved by {current_user.role.value}",
+                    prev_status=prev_status,
+                    new_status=req.status.value,
+                    reason=payload.comments
+                )
         else:
             # Principal or Admin
             req.principal_approval_status = "Approved"
             req.principal_approved_by_id = current_user.id
             req.principal_remarks = payload.comments
-            req.status = PurchaseStatus.APPROVED
+
+            if is_hv_flow:
+                _log_purchase_history(
+                    db, req, current_user,
+                    action="Principal Approved",
+                    prev_status=prev_status,
+                    new_status=PurchaseStatus.PRINCIPAL_APPROVED.value,
+                    reason=payload.comments
+                )
+                req.status = PurchaseStatus.PURCHASE_AUTHORIZED
+                _log_purchase_history(
+                    db, req, current_user,
+                    action="Purchase Authorized",
+                    prev_status=PurchaseStatus.PRINCIPAL_APPROVED.value,
+                    new_status=PurchaseStatus.PURCHASE_AUTHORIZED.value,
+                    reason="Both HOD and Principal approvals completed"
+                )
+            else:
+                req.status = PurchaseStatus.APPROVED
+                _log_purchase_history(
+                    db, req, current_user,
+                    action=f"Approved by {current_user.role.value}",
+                    prev_status=prev_status,
+                    new_status=req.status.value,
+                    reason=payload.comments
+                )
 
             create_notification(
                 db,
-                title="Purchase Request Approved by Principal",
-                message=f"Request {req.request_number} has received final Principal institutional sanction.",
+                title="Purchase Authorized by Principal",
+                message=f"Request {req.request_number} ({req.item_name}) is Fully Approved and authorized for purchase.",
                 user_id=req.requested_by_id,
                 link="/requests"
             )
-
-        _log_purchase_history(
-            db, req, current_user,
-            action=f"Approved by {current_user.role.value}",
-            prev_status=prev_status,
-            new_status=req.status.value,
-            reason=payload.comments
-        )
+            create_notification(
+                db,
+                title="Purchase Authorized for Procurement",
+                message=f"Request {req.request_number} ({req.item_name}) received Principal approval and is ready to order.",
+                role=UserRole.SERVER,
+                link="/requests"
+            )
 
     elif payload.decision.lower() == "rejected":
         if not payload.rejection_reason or len(payload.rejection_reason.strip()) < 5:
             raise HTTPException(status_code=400, detail="A mandatory rejection explanation (minimum 5 characters) is required.")
 
-        req.status = PurchaseStatus.REJECTED
         req.rejection_reason = payload.rejection_reason.strip()
 
         if current_user.role == UserRole.HOD:
             req.hod_approval_status = "Rejected"
             req.hod_approved_by_id = current_user.id
             req.hod_remarks = payload.rejection_reason
+            req.status = PurchaseStatus.HOD_REJECTED if is_hv_flow else PurchaseStatus.REJECTED
         else:
             req.principal_approval_status = "Rejected"
             req.principal_approved_by_id = current_user.id
             req.principal_remarks = payload.rejection_reason
+            req.status = PurchaseStatus.PRINCIPAL_REJECTED if is_hv_flow else PurchaseStatus.REJECTED
 
         _log_purchase_history(
             db, req, current_user,
             action=f"Rejected by {current_user.role.value}",
             prev_status=prev_status,
-            new_status=PurchaseStatus.REJECTED.value,
+            new_status=req.status.value,
             reason=payload.rejection_reason
         )
 
@@ -644,8 +935,8 @@ def record_purchase_order(
     if not req:
         raise HTTPException(status_code=404, detail="Purchase request not found")
 
-    if req.status != PurchaseStatus.APPROVED and req.status != PurchaseStatus.AWAITING_PROCUREMENT:
-        raise HTTPException(status_code=400, detail="Purchase request must receive full approval before placing an order")
+    if req.status not in [PurchaseStatus.APPROVED, PurchaseStatus.AWAITING_PROCUREMENT, PurchaseStatus.PURCHASE_AUTHORIZED]:
+        raise HTTPException(status_code=400, detail="Purchase request must receive required HOD and Principal approvals before placing an order")
 
     prev_status = req.status.value
     req.status = PurchaseStatus.ORDERED
@@ -691,8 +982,11 @@ def record_goods_receipt(
     if not req:
         raise HTTPException(status_code=404, detail="Purchase request not found")
 
-    if req.status not in [PurchaseStatus.ORDERED, PurchaseStatus.PARTIALLY_RECEIVED, PurchaseStatus.AWAITING_PROCUREMENT, PurchaseStatus.APPROVED]:
+    if req.status not in [PurchaseStatus.ORDERED, PurchaseStatus.PARTIALLY_RECEIVED, PurchaseStatus.AWAITING_PROCUREMENT, PurchaseStatus.APPROVED, PurchaseStatus.PURCHASE_AUTHORIZED]:
         raise HTTPException(status_code=400, detail=f"Cannot receive items for request in '{req.status.value}' state")
+
+    if payload.invoice_number:
+        req.invoice_number = payload.invoice_number.strip()
 
     if payload.quantity_received > req.quantity_outstanding:
         raise HTTPException(
@@ -848,6 +1142,33 @@ def record_goods_receipt(
     db.commit()
     db.refresh(req)
     log_audit(db, "RECEIVE_GOODS", "PurchaseRequest", str(req.id), current_user, f"Received {qty} of {req.item_name}")
+    return _format_purchase_response(req)
+
+
+@router.post("/{request_id}/complete", response_model=PurchaseResponse)
+def complete_purchase_request(
+    request_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles([UserRole.SERVER, UserRole.ADMIN]))
+):
+    req = db.query(PurchaseRequest).filter(PurchaseRequest.id == request_id).first()
+    if not req:
+        raise HTTPException(status_code=404, detail="Purchase request not found")
+    if req.status not in [PurchaseStatus.RECEIVED, PurchaseStatus.PROCURED]:
+        raise HTTPException(status_code=400, detail=f"Purchase request must be Received before marking Completed (current: {req.status.value})")
+    prev = req.status.value
+    req.status = PurchaseStatus.COMPLETED
+    _log_purchase_history(db, req, current_user, "Purchase Completed", prev, PurchaseStatus.COMPLETED.value, "Procurement and commissioning finalized")
+    create_notification(
+        db,
+        title=f"Purchase Completed ({req.request_number})",
+        message=f"Purchase request {req.request_number} ({req.item_name}) has been fully completed and added to inventory.",
+        role=UserRole.HOD,
+        link="/requests"
+    )
+    db.commit()
+    db.refresh(req)
+    log_audit(db, "COMPLETE_PURCHASE", "PurchaseRequest", str(req.id), current_user, f"Completed {req.request_number}")
     return _format_purchase_response(req)
 
 # Backward-compatibility procurement endpoint

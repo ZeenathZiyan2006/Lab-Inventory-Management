@@ -30,12 +30,21 @@ import {
 export const PURCHASE_TYPES = ['New Purchase', 'Replenishment', 'Replacement'];
 
 export const PURCHASE_STATUSES = [
+  'Draft',
+  'Submitted to HOD',
+  'HOD Approved',
+  'HOD Rejected',
+  'Submitted to Principal',
+  'Principal Approved',
+  'Principal Rejected',
+  'Purchase Authorized',
   'Pending Approval',
   'Under Review',
   'Approved',
   'Ordered',
   'Partially Received',
   'Received',
+  'Completed',
   'Closed',
   'Rejected',
   'More Info Requested',
@@ -137,6 +146,10 @@ interface PurchaseItem {
   updated_at: string;
   approval_decisions?: ApprovalDecision[];
   goods_receipts?: GoodsReceipt[];
+  specifications?: string;
+  is_high_value?: boolean;
+  purchase_report_snapshot?: any;
+  invoice_number?: string;
   status_history?: StatusHistory[];
 }
 
@@ -192,6 +205,11 @@ export const RequestsPage: React.FC = () => {
   const [uploadedDocUrl, setUploadedDocUrl] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isDraft, setIsDraft] = useState(false);
+  const [specifications, setSpecifications] = useState('');
+  const [isHighValue, setIsHighValue] = useState(false);
+  const [itemContext, setItemContext] = useState<any>(null);
+  const [loadingContext, setLoadingContext] = useState(false);
+  const [receiveInvoiceNumber, setReceiveInvoiceNumber] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
   // --- Approval State ---
@@ -279,6 +297,27 @@ export const RequestsPage: React.FC = () => {
       loadLabAssets(labId);
     }
   }, [showCreateModal, labId]);
+
+  useEffect(() => {
+    if (!showCreateModal || !itemName.trim() || itemName.trim().length < 2) {
+      setItemContext(null);
+      return;
+    }
+    const t = setTimeout(async () => {
+      setLoadingContext(true);
+      try {
+        const ctx = await apiRequest<any>(
+          `/requests/item-context?item_name=${encodeURIComponent(itemName.trim())}&lab_id=${labId}`
+        );
+        setItemContext(ctx);
+      } catch {
+        setItemContext(null);
+      } finally {
+        setLoadingContext(false);
+      }
+    }, 300);
+    return () => clearTimeout(t);
+  }, [showCreateModal, itemName, labId]);
 
   // Global Escape key listener to close active purchase request modals
   useEffect(() => {
@@ -368,6 +407,7 @@ export const RequestsPage: React.FC = () => {
           request_type: requestType,
           item_name: itemName.trim(),
           description: itemDescription.trim() || undefined,
+          specifications: specifications.trim() || undefined,
           category,
           lab_id: Number(labId),
           quantity: Number(quantity),
@@ -380,6 +420,7 @@ export const RequestsPage: React.FC = () => {
           supplier_contact: supplierContact.trim() || undefined,
           quotation_ref: quotationRef.trim() || undefined,
           attachment_url: uploadedDocUrl || undefined,
+          is_high_value: isHighValue || calculatedTotalEstimate >= 25000,
           is_draft: isDraft
         })
       });
@@ -395,6 +436,9 @@ export const RequestsPage: React.FC = () => {
   const resetCreateForm = () => {
     setItemName('');
     setItemDescription('');
+    setSpecifications('');
+    setIsHighValue(false);
+    setItemContext(null);
     setQuantity(1);
     setUnitCost('');
     setJustification('');
@@ -404,6 +448,24 @@ export const RequestsPage: React.FC = () => {
     setQuotationRef('');
     setUploadedDocUrl(null);
     setIsDraft(false);
+  };
+
+  const handleSubmitDraft = async (reqId: number) => {
+    try {
+      await apiRequest(`/requests/${reqId}/submit`, { method: 'POST' });
+      loadRequests();
+    } catch (err: any) {
+      alert(err.message || 'Failed to submit draft to HOD');
+    }
+  };
+
+  const handleCompletePurchase = async (reqId: number) => {
+    try {
+      await apiRequest(`/requests/${reqId}/complete`, { method: 'POST' });
+      loadRequests();
+    } catch (err: any) {
+      alert(err.message || 'Failed to mark purchase as completed');
+    }
   };
 
   const handleApprovalSubmit = async () => {
@@ -508,6 +570,7 @@ export const RequestsPage: React.FC = () => {
           quantity_received: Number(receiveQty),
           condition_received: receiveCondition,
           notes: receiveNotes.trim() || undefined,
+          invoice_number: receiveInvoiceNumber.trim() || undefined,
           serial_numbers: serials,
           manufacturer: manufacturer.trim() || undefined,
           model: model.trim() || undefined
@@ -517,6 +580,7 @@ export const RequestsPage: React.FC = () => {
       setShowReceiptModal(null);
       setReceiveQty(1);
       setReceiveNotes('');
+      setReceiveInvoiceNumber('');
       setSerialNumbersText('');
       loadRequests();
     } catch (err: any) {
@@ -580,29 +644,46 @@ export const RequestsPage: React.FC = () => {
 
   // KPI Calculations
   const totalRequests = requests.length;
-  const pendingApprovals = requests.filter(r => r.status === 'Pending Approval' || r.status === 'Under Review').length;
-  const inProcurement = requests.filter(r => r.status === 'Approved' || r.status === 'Ordered' || r.status === 'Partially Received').length;
-  const completedReceipts = requests.filter(r => r.status === 'Received' || r.status === 'Closed').length;
+  const pendingApprovals = requests.filter(r =>
+    ['Pending Approval', 'Submitted to HOD', 'HOD Approved', 'Submitted to Principal', 'Under Review'].includes(r.status)
+  ).length;
+  const inProcurement = requests.filter(r =>
+    ['Approved', 'Principal Approved', 'Purchase Authorized', 'Awaiting Procurement', 'Ordered', 'Partially Received'].includes(r.status)
+  ).length;
+  const completedReceipts = requests.filter(r =>
+    ['Received', 'Completed', 'Closed', 'Procured'].includes(r.status)
+  ).length;
 
   const getStatusBadge = (s: string) => {
     switch (s) {
+      case 'Draft':
+        return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-300">Draft</span>;
+      case 'Submitted to HOD':
       case 'Pending Approval':
-        return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800 border border-amber-200"><Clock className="h-3 w-3 mr-1" /> Pending HOD</span>;
+        return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800 border border-amber-200"><Clock className="h-3 w-3 mr-1" /> {s}</span>;
+      case 'HOD Approved':
+      case 'Submitted to Principal':
       case 'Under Review':
-        return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200 animate-pulse"><ShieldCheck className="h-3 w-3 mr-1" /> Principal Review</span>;
+        return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200"><ShieldCheck className="h-3 w-3 mr-1" /> {s === 'Under Review' ? 'Principal Review' : s}</span>;
+      case 'Principal Approved':
+      case 'Purchase Authorized':
       case 'Approved':
       case 'Awaiting Procurement':
-        return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-100 text-blue-800 border border-blue-200"><CheckCircle className="h-3 w-3 mr-1" /> Approved for PO</span>;
+        return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-100 text-blue-800 border border-blue-200"><CheckCircle className="h-3 w-3 mr-1" /> {s === 'Approved' ? 'Approved for PO' : s}</span>;
       case 'Ordered':
         return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200"><Truck className="h-3 w-3 mr-1" /> PO Placed</span>;
       case 'Partially Received':
         return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">Partially Received</span>;
       case 'Received':
       case 'Procured':
+        return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200"><PackageCheck className="h-3 w-3 mr-1" /> Received</span>;
+      case 'Completed':
       case 'Closed':
-        return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200"><PackageCheck className="h-3 w-3 mr-1" /> Received & Commissioned</span>;
+        return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white"><PackageCheck className="h-3 w-3 mr-1" /> {s}</span>;
+      case 'HOD Rejected':
+      case 'Principal Rejected':
       case 'Rejected':
-        return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200"><XCircle className="h-3 w-3 mr-1" /> Rejected</span>;
+        return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200"><XCircle className="h-3 w-3 mr-1" /> {s}</span>;
       case 'More Info Requested':
         return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-100 text-sky-800 border border-sky-200">Info Requested</span>;
       default:
@@ -863,7 +944,7 @@ export const RequestsPage: React.FC = () => {
                       </button>
 
                       {/* Edit Purchase Request — Store In-charge / Admin */}
-                      {(isStoreInCharge || isAdmin) && !['Received', 'Procured', 'Closed', 'Cancelled', 'Rejected'].includes(req.status) && (
+                      {(isStoreInCharge || isAdmin) && !['Received', 'Completed', 'Procured', 'Closed', 'Cancelled', 'Rejected', 'HOD Rejected', 'Principal Rejected'].includes(req.status) && (
                         <button
                           onClick={() => {
                             setEditingRequest(req);
@@ -882,8 +963,19 @@ export const RequestsPage: React.FC = () => {
                         </button>
                       )}
 
+                      {/* Submit Draft to HOD — Store In-charge Only */}
+                      {isStoreInCharge && req.status === 'Draft' && (
+                        <button
+                          onClick={() => handleSubmitDraft(req.id)}
+                          className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] font-semibold transition"
+                        >
+                          Submit to HOD
+                        </button>
+                      )}
+
                       {/* Approver Review (HOD / Principal) */}
-                      {isApprover && (req.status === 'Pending Approval' || req.status === 'Under Review') && (
+                      {((isHOD && ['Pending Approval', 'Submitted to HOD', 'More Info Requested'].includes(req.status)) ||
+                        (isPrincipal && ['Under Review', 'Submitted to Principal', 'HOD Approved'].includes(req.status) && req.hod_approval_status === 'Approved')) && (
                         <button
                           onClick={() => {
                             setShowApprovalModal(req);
@@ -899,8 +991,8 @@ export const RequestsPage: React.FC = () => {
                         </button>
                       )}
 
-                      {/* Place Purchase Order (PO) — Store In-charge Only */}
-                      {isStoreInCharge && (req.status === 'Approved' || req.status === 'Awaiting Procurement') && (
+                      {/* Place Purchase Order (PO) — Store In-charge Only (strictly after required approvals!) */}
+                      {isStoreInCharge && ['Approved', 'Awaiting Procurement', 'Purchase Authorized', 'Principal Approved'].includes(req.status) && (
                         <button
                           onClick={() => {
                             setShowPOModal(req);
@@ -918,7 +1010,7 @@ export const RequestsPage: React.FC = () => {
                       )}
 
                       {/* Supplier Delivery Tracking Update — Store In-charge Only */}
-                      {isStoreInCharge && ['Approved', 'Ordered', 'Partially Received', 'Received'].includes(req.status) && (
+                      {isStoreInCharge && ['Approved', 'Purchase Authorized', 'Ordered', 'Partially Received', 'Received'].includes(req.status) && (
                         <button
                           onClick={() => {
                             setShowTrackingModal(req);
@@ -946,6 +1038,7 @@ export const RequestsPage: React.FC = () => {
                             setReceiveQty(req.quantity_outstanding || 1);
                             setReceiveCondition('Satisfactory / Working');
                             setReceiveNotes('');
+                            setReceiveInvoiceNumber('');
                             setSerialNumbersText('');
                             setIsSerializedEquipment(req.category === 'Computing' || req.category === 'Networking');
                           }}
@@ -953,6 +1046,16 @@ export const RequestsPage: React.FC = () => {
                         >
                           <PackageCheck className="h-3 w-3 inline mr-1" />
                           Receive
+                        </button>
+                      )}
+
+                      {/* Finalize Purchase Lifecycle -> Completed */}
+                      {(isStoreInCharge || isAdmin) && (req.status === 'Received' || req.status === 'Procured') && (
+                        <button
+                          onClick={() => handleCompletePurchase(req.id)}
+                          className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold transition shadow-xs"
+                        >
+                          Mark Completed
                         </button>
                       )}
 
@@ -1084,6 +1187,67 @@ export const RequestsPage: React.FC = () => {
                 </div>
               </div>
 
+              {/* Live Stock Usage & Previous Purchase Historical Context */}
+              {(loadingContext || itemContext) && (
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2 text-[11px]">
+                  <div className="flex justify-between items-center">
+                    <span className="font-bold text-navy-900">Automated Inventory & Previous Purchase Report</span>
+                    {loadingContext && <span className="text-slate-400">Checking records...</span>}
+                  </div>
+                  {itemContext && (
+                    <>
+                      <div className="grid grid-cols-5 gap-1.5 text-center">
+                        <div className="bg-white p-1.5 rounded border border-slate-200">
+                          <div className="text-[10px] text-slate-500">Total Stock</div>
+                          <div className="font-bold text-slate-900">{itemContext.total_stock}</div>
+                        </div>
+                        <div className="bg-white p-1.5 rounded border border-slate-200">
+                          <div className="text-[10px] text-slate-500">In Use</div>
+                          <div className="font-bold text-indigo-700">{itemContext.currently_used}</div>
+                        </div>
+                        <div className="bg-white p-1.5 rounded border border-slate-200">
+                          <div className="text-[10px] text-slate-500">Available</div>
+                          <div className="font-bold text-emerald-700">{itemContext.available_stock}</div>
+                        </div>
+                        <div className="bg-white p-1.5 rounded border border-slate-200">
+                          <div className="text-[10px] text-slate-500">Defective</div>
+                          <div className="font-bold text-amber-700">{itemContext.defective_quantity}</div>
+                        </div>
+                        <div className="bg-white p-1.5 rounded border border-slate-200">
+                          <div className="text-[10px] text-slate-500">E-Waste</div>
+                          <div className="font-bold text-rose-700">{itemContext.ewaste_quantity}</div>
+                        </div>
+                      </div>
+                      {itemContext.has_previous_record && itemContext.previous_purchase ? (
+                        <div className="p-2 bg-cyan-50 border border-cyan-200 rounded-lg text-cyan-950 space-y-0.5">
+                          <div className="font-bold">Previous Purchase Record ({itemContext.previous_purchase.reference_number}):</div>
+                          <div>
+                            Qty: <strong>{itemContext.previous_purchase.previous_purchase_quantity}</strong> &bull; Unit Price: <strong>{itemContext.previous_purchase.previous_unit_price != null ? `₹${itemContext.previous_purchase.previous_unit_price.toLocaleString()}` : 'N/A'}</strong> &bull; Total: <strong>{itemContext.previous_purchase.previous_total_cost != null ? `₹${itemContext.previous_purchase.previous_total_cost.toLocaleString()}` : 'N/A'}</strong>
+                          </div>
+                          <div>
+                            Supplier: <strong>{itemContext.previous_purchase.previous_supplier}</strong> &bull; Date: <strong>{itemContext.previous_purchase.previous_purchase_date ? new Date(itemContext.previous_purchase.previous_purchase_date).toLocaleDateString() : 'N/A'}</strong>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="text-slate-500 italic">No Previous Purchase Record found in system history.</div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {/* Equipment Specifications */}
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Technical Specifications (Optional)</label>
+                <input
+                  type="text"
+                  value={specifications}
+                  onChange={(e) => setSpecifications(e.target.value)}
+                  placeholder="e.g. ATX Socket AM5 DDR5 Dual M.2 Institutional Workstation Grade"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                />
+              </div>
+
               {/* Quantity, Unit & Estimated Cost */}
               <div className="grid grid-cols-3 gap-3">
                 <div>
@@ -1184,16 +1348,27 @@ export const RequestsPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="pt-2 flex justify-between items-center border-t border-slate-200">
-                <label className="flex items-center space-x-1.5 cursor-pointer text-slate-600">
-                  <input
-                    type="checkbox"
-                    checked={isDraft}
-                    onChange={(e) => setIsDraft(e.target.checked)}
-                    className="rounded text-navy-900"
-                  />
-                  <span>Save as Draft</span>
-                </label>
+              <div className="pt-2 flex flex-wrap justify-between items-center gap-2 border-t border-slate-200">
+                <div className="flex items-center space-x-4">
+                  <label className="flex items-center space-x-1.5 cursor-pointer text-slate-600">
+                    <input
+                      type="checkbox"
+                      checked={isDraft}
+                      onChange={(e) => setIsDraft(e.target.checked)}
+                      className="rounded text-navy-900"
+                    />
+                    <span>Save as Draft</span>
+                  </label>
+                  <label className="flex items-center space-x-1.5 cursor-pointer text-purple-800 font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={isHighValue || calculatedTotalEstimate >= 25000}
+                      onChange={(e) => setIsHighValue(e.target.checked)}
+                      className="rounded text-purple-700"
+                    />
+                    <span>High-Value Multi-Level Approval (HOD → Principal)</span>
+                  </label>
+                </div>
 
                 <div className="flex space-x-2">
                   <button
@@ -1264,6 +1439,44 @@ export const RequestsPage: React.FC = () => {
                   </span>
                 </div>
               </div>
+
+              {/* High-Value Purchase Report Snapshot (Stock, Usage & Previous Purchase) */}
+              {(selectedDetail.purchase_report_snapshot || selectedDetail.specifications || selectedDetail.invoice_number) && (
+                <div className="p-3.5 bg-cyan-50/70 border border-cyan-200 rounded-xl space-y-2 text-[11px]">
+                  <div className="flex justify-between items-center">
+                    <span className="font-bold text-cyan-950">Purchase Justification Report & Inventory Snapshot</span>
+                    {selectedDetail.is_high_value && (
+                      <span className="px-2 py-0.5 rounded-full bg-purple-100 text-purple-900 font-bold text-[10px]">
+                        High-Value Multi-Level Approval
+                      </span>
+                    )}
+                  </div>
+                  {selectedDetail.specifications && (
+                    <div><strong>Specifications:</strong> {selectedDetail.specifications}</div>
+                  )}
+                  {selectedDetail.invoice_number && (
+                    <div><strong>Vendor Invoice #:</strong> <span className="font-mono font-bold">{selectedDetail.invoice_number}</span></div>
+                  )}
+                  {selectedDetail.purchase_report_snapshot && (
+                    <>
+                      <div className="grid grid-cols-5 gap-1.5 text-center pt-1">
+                        <div className="bg-white p-1.5 rounded border border-cyan-200"><div className="text-[10px] text-slate-500">Total Stock</div><div className="font-bold">{selectedDetail.purchase_report_snapshot.total_stock ?? 0}</div></div>
+                        <div className="bg-white p-1.5 rounded border border-cyan-200"><div className="text-[10px] text-slate-500">In Use</div><div className="font-bold text-indigo-700">{selectedDetail.purchase_report_snapshot.currently_used ?? 0}</div></div>
+                        <div className="bg-white p-1.5 rounded border border-cyan-200"><div className="text-[10px] text-slate-500">Available</div><div className="font-bold text-emerald-700">{selectedDetail.purchase_report_snapshot.available_stock ?? 0}</div></div>
+                        <div className="bg-white p-1.5 rounded border border-cyan-200"><div className="text-[10px] text-slate-500">Defective</div><div className="font-bold text-amber-700">{selectedDetail.purchase_report_snapshot.defective_quantity ?? 0}</div></div>
+                        <div className="bg-white p-1.5 rounded border border-cyan-200"><div className="text-[10px] text-slate-500">E-Waste</div><div className="font-bold text-rose-700">{selectedDetail.purchase_report_snapshot.ewaste_quantity ?? 0}</div></div>
+                      </div>
+                      {selectedDetail.purchase_report_snapshot.has_previous_record && selectedDetail.purchase_report_snapshot.previous_purchase ? (
+                        <div className="bg-white p-2 rounded border border-cyan-200">
+                          <strong>Previous Purchase ({selectedDetail.purchase_report_snapshot.previous_purchase.reference_number}):</strong> Qty {selectedDetail.purchase_report_snapshot.previous_purchase.previous_purchase_quantity} &bull; Total ₹{(selectedDetail.purchase_report_snapshot.previous_purchase.previous_total_cost || 0).toLocaleString()} &bull; {selectedDetail.purchase_report_snapshot.previous_purchase.previous_supplier}
+                        </div>
+                      ) : (
+                        <div className="text-slate-600 italic">No Previous Purchase Record</div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
 
               {/* Justification */}
               <div>
@@ -1415,8 +1628,23 @@ export const RequestsPage: React.FC = () => {
 
               <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1 text-[11px]">
                 <div><span className="text-slate-500">Item:</span> <strong>{showApprovalModal.item_name}</strong> ({showApprovalModal.quantity} {showApprovalModal.unit})</div>
+                {showApprovalModal.specifications && <div><span className="text-slate-500">Specs:</span> {showApprovalModal.specifications}</div>}
                 <div><span className="text-slate-500">Total Cost:</span> <strong className="text-emerald-800">₹{(showApprovalModal.estimated_total_cost || showApprovalModal.estimated_cost || 0).toLocaleString()}</strong></div>
                 <div><span className="text-slate-500">Target Lab:</span> {showApprovalModal.lab_name}</div>
+                <div><span className="text-slate-500">HOD Status:</span> <strong>{showApprovalModal.hod_approval_status}</strong> &bull; <span className="text-slate-500">Principal Status:</span> <strong>{showApprovalModal.principal_approval_status}</strong></div>
+                {showApprovalModal.purchase_report_snapshot && (
+                  <div className="pt-1.5 mt-1.5 border-t border-slate-200 space-y-1">
+                    <div>
+                      <strong>Stock Snapshot:</strong> Total {showApprovalModal.purchase_report_snapshot.total_stock ?? 0} &bull; Used {showApprovalModal.purchase_report_snapshot.currently_used ?? 0} &bull; Available {showApprovalModal.purchase_report_snapshot.available_stock ?? 0} &bull; Defective {showApprovalModal.purchase_report_snapshot.defective_quantity ?? 0} &bull; E-Waste {showApprovalModal.purchase_report_snapshot.ewaste_quantity ?? 0}
+                    </div>
+                    <div>
+                      <strong>Previous Purchase:</strong>{' '}
+                      {showApprovalModal.purchase_report_snapshot.has_previous_record && showApprovalModal.purchase_report_snapshot.previous_purchase
+                        ? `Qty ${showApprovalModal.purchase_report_snapshot.previous_purchase.previous_purchase_quantity} @ ₹${(showApprovalModal.purchase_report_snapshot.previous_purchase.previous_total_cost || 0).toLocaleString()} (${showApprovalModal.purchase_report_snapshot.previous_purchase.previous_supplier})`
+                        : 'No Previous Purchase Record'}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -1629,6 +1857,17 @@ export const RequestsPage: React.FC = () => {
                     <option value="Damaged Consignment">Damaged Consignment</option>
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Invoice Number (Optional)</label>
+                <input
+                  type="text"
+                  value={receiveInvoiceNumber}
+                  onChange={(e) => setReceiveInvoiceNumber(e.target.value)}
+                  placeholder="e.g. INV-2026-0988"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-[11px]"
+                />
               </div>
 
               {/* Serialized Commissioning Checkbox */}

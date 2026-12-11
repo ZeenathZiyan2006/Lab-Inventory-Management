@@ -14,7 +14,8 @@ from app.core.config import settings
 from app.core.permissions import get_current_user, require_roles, verify_lab_access
 from app.models.models import (
     FaultReport, RepairJob, FaultStatusHistory, RepairPartItem, Asset, BulkInventory, Laboratory, User, UserRole,
-    FaultStatus, FaultPriority, AssetStatus
+    FaultStatus, FaultPriority, AssetStatus, EWasteItem, EWasteStatus, EWasteCategory,
+    InventoryHistory, EquipmentAllocationRecord
 )
 from app.schemas.schemas import (
     FaultReportCreate, FaultReportUpdate, FaultReportResponse, FaultWarrantyRepairUpdate, RepairJobAssign, RepairJobUpdate,
@@ -92,7 +93,104 @@ def _format_repair_job(repair: Optional[RepairJob]) -> Optional[dict]:
         "updated_at": repair.updated_at
     }
 
+def _evaluate_warranty_and_draft(asset: Asset, report_num: str, fault_title: str, fault_desc: str) -> dict:
+    """Automatically evaluates Warranty Active / Expired / Information Unavailable without manual override."""
+    now = datetime.utcnow()
+    purchase_date_str = asset.purchase_date.strftime("%Y-%m-%d") if asset.purchase_date else None
+    expiry_dt = asset.warranty_expiry
+    expiry_str = expiry_dt.strftime("%Y-%m-%d") if expiry_dt else None
+    company_name = asset.brand or asset.manufacturer or asset.supplier_name or "Not Recorded"
+    supplier_name = asset.supplier_name or asset.manufacturer or "Not Recorded"
+    verified_email = asset.supplier_email.strip() if (asset.supplier_email and "@" in asset.supplier_email) else None
+    supplier_phone = asset.supplier_phone or asset.service_provider_contact or None
+
+    if expiry_dt is None:
+        return {
+            "status": "Warranty Information Unavailable",
+            "covered": None,
+            "purchase_date": purchase_date_str,
+            "warranty_duration": asset.warranty_duration or "Not Recorded",
+            "warranty_expiry": None,
+            "company_name": company_name,
+            "supplier_name": supplier_name,
+            "supplier_email": verified_email,
+            "supplier_phone": supplier_phone,
+            "service_centre_details": asset.service_centre_details,
+            "email_draft": None,
+            "routing": "Store Review Required (Warranty Information Unavailable)",
+        }
+
+    if expiry_dt >= now:
+        remaining_days = (expiry_dt - now).days
+        recipient_line = verified_email if verified_email else "No verified supplier email recorded (contact registered phone/service desk)"
+        draft = (
+            f"To: {recipient_line}\n"
+            f"Subject: Warranty Service Request [{report_num}] - {asset.name} ({asset.asset_id})\n\n"
+            f"Equipment ID: {asset.asset_id}\n"
+            f"Equipment Name: {asset.name}\n"
+            f"Serial Number: {asset.serial_number or 'N/A'}\n"
+            f"Brand / Company: {company_name}\n"
+            f"Purchase Date: {purchase_date_str or 'Not Recorded'}\n"
+            f"Warranty Expiry Date: {expiry_str} ({remaining_days} day(s) remaining)\n"
+            f"Defect Title: {fault_title}\n"
+            f"Defect Description: {fault_desc}\n\n"
+            f"Please advise warranty repair / RMA pickup under registered service coverage."
+        )
+        return {
+            "status": "Warranty Active",
+            "covered": True,
+            "remaining_days": remaining_days,
+            "purchase_date": purchase_date_str,
+            "warranty_duration": asset.warranty_duration or "Recorded",
+            "warranty_expiry": expiry_str,
+            "company_name": company_name,
+            "supplier_name": supplier_name,
+            "supplier_email": verified_email,
+            "supplier_phone": supplier_phone,
+            "service_centre_details": asset.service_centre_details,
+            "email_draft": draft,
+            "routing": f"Warranty Service Requested ({supplier_name})",
+        }
+
+    return {
+        "status": "Warranty Expired",
+        "covered": False,
+        "expired_days_ago": (now - expiry_dt).days,
+        "purchase_date": purchase_date_str,
+        "warranty_duration": asset.warranty_duration or "Recorded",
+        "warranty_expiry": expiry_str,
+        "company_name": company_name,
+        "supplier_name": supplier_name,
+        "supplier_email": verified_email,
+        "supplier_phone": supplier_phone,
+        "service_centre_details": asset.service_centre_details,
+        "email_draft": None,
+        "routing": "Assigned to College Technician (Warranty Expired)",
+    }
+
+
+def _map_asset_to_ewaste_category(category: Optional[str]) -> EWasteCategory:
+    c = (category or "").lower()
+    if "display" in c or "monitor" in c or "projector" in c:
+        return EWasteCategory.DISPLAYS
+    if "network" in c or "switch" in c or "router" in c:
+        return EWasteCategory.CABLING
+    if "electrical" in c or "power" in c or "ups" in c:
+        return EWasteCategory.BATTERIES
+    if "print" in c or "scanner" in c:
+        return EWasteCategory.PRINTERS_CONSUMABLES
+    return EWasteCategory.COMPUTING
+
+
 def _format_fault_response(fault: FaultReport) -> dict:
+    warranty_info = None
+    if fault.asset:
+        warranty_info = _evaluate_warranty_and_draft(
+            fault.asset,
+            fault.report_number,
+            fault.title or fault.fault_category,
+            fault.description,
+        )
     return {
         "id": fault.id,
         "report_number": fault.report_number,
@@ -129,14 +227,21 @@ def _format_fault_response(fault: FaultReport) -> dict:
         "repair_workflow_stage": fault.repair_workflow_stage or fault.status.value,
         "repair_warranty_info": fault.repair_warranty_info,
         "service_report_url": fault.service_report_url,
+        "defect_occurrence_number": fault.defect_occurrence_number,
+        "auto_warranty_status": fault.auto_warranty_status or (warranty_info["status"] if warranty_info else None),
+        "supplier_email_draft": fault.supplier_email_draft or (warranty_info["email_draft"] if warranty_info else None),
+        "auto_ewaste_triggered": bool(fault.auto_ewaste_triggered),
+        "warranty_detection": warranty_info,
+        "asset_defect_count": fault.asset.defect_count if (fault.asset and fault.asset.defect_count is not None) else 0,
         "asset_purchase_info": {
             "purchase_date": fault.asset.purchase_date.strftime("%Y-%m-%d") if fault.asset and fault.asset.purchase_date else None,
             "purchase_cost": fault.asset.purchase_cost if fault.asset else None,
             "supplier_name": fault.asset.supplier_name if fault.asset else None,
             "supplier_phone": fault.asset.supplier_phone if fault.asset else None,
+            "supplier_email": fault.asset.supplier_email if fault.asset else None,
             "warranty_available": fault.asset.warranty_available if fault.asset else None,
             "warranty_expiry": fault.asset.warranty_expiry.strftime("%Y-%m-%d") if fault.asset and fault.asset.warranty_expiry else None,
-            "warranty_status": "Expired" if (fault.asset and fault.asset.warranty_expiry and fault.asset.warranty_expiry < datetime.utcnow()) else ("Active" if (fault.asset and fault.asset.warranty_expiry) else "Not Recorded"),
+            "warranty_status": warranty_info["status"] if warranty_info else "Warranty Information Unavailable",
             "guarantee_available": fault.asset.guarantee_available if fault.asset else None,
             "guarantee_end_date": fault.asset.guarantee_end_date.strftime("%Y-%m-%d") if fault.asset and fault.asset.guarantee_end_date else None,
             "guarantee_status": "Expired" if (fault.asset and fault.asset.guarantee_end_date and fault.asset.guarantee_end_date < datetime.utcnow()) else ("Active" if (fault.asset and fault.asset.guarantee_end_date) else "Not Recorded"),
@@ -303,10 +408,16 @@ def report_fault(
         raise HTTPException(status_code=403, detail="Access denied: You are not authorized for this laboratory")
 
     # Validate asset or bulk item
+    asset = None
     if payload.asset_id:
         asset = db.query(Asset).filter(Asset.id == payload.asset_id, Asset.lab_id == payload.lab_id).first()
         if not asset:
             raise HTTPException(status_code=400, detail="Referenced asset was not found in this laboratory")
+        if asset.status == AssetStatus.RETIRED or not asset.is_active or (asset.condition or "").strip().lower() in ("e-waste", "condemned"):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Equipment {asset.asset_id} is already classified as E-Waste / Retired and cannot undergo standard repair or allocation."
+            )
     elif payload.bulk_id:
         bulk = db.query(BulkInventory).filter(BulkInventory.id == payload.bulk_id, BulkInventory.lab_id == payload.lab_id).first()
         if not bulk:
@@ -325,6 +436,19 @@ def report_fault(
     if payload.is_safety_hazard:
         safety_warning = payload.safety_warning or "CRITICAL SAFETY CONCERN: Do not operate or touch equipment until certified by qualified technical staff."
 
+    # Feature 2 & Feature 3: Automatic Warranty Evaluation + Per-Asset Defect History Counting
+    occ_num = None
+    warranty_eval = None
+    auto_ewaste = False
+    if asset:
+        existing_asset_faults = db.query(FaultReport).filter(FaultReport.asset_id == asset.id).count()
+        prior_count = max(asset.defect_count or 0, existing_asset_faults)
+        occ_num = prior_count + 1
+        asset.defect_count = occ_num
+        warranty_eval = _evaluate_warranty_and_draft(asset, report_num, title, payload.description.strip())
+        if occ_num >= 3:
+            auto_ewaste = True
+
     fault = FaultReport(
         report_number=report_num,
         title=title,
@@ -341,21 +465,121 @@ def report_fault(
         ai_suggested_category=ai_result["category"],
         ai_suggested_priority=ai_result["suggested_priority"].value,
         ai_confidence=ai_result["confidence"],
-        status=FaultStatus.REPORTED,
-        condition_reported=payload.condition_reported or "Not Working",
-        repair_workflow_stage="Reported"
+        status=FaultStatus.REPLACEMENT_RECOMMENDED if auto_ewaste else FaultStatus.REPORTED,
+        condition_reported="E-Waste" if auto_ewaste else (payload.condition_reported or "Not Working"),
+        warranty_verified=bool(warranty_eval and warranty_eval["covered"] is not None),
+        warranty_covered=warranty_eval["covered"] if warranty_eval else None,
+        warranty_verification_notes=(
+            f"Auto-detected: {warranty_eval['status']}" if warranty_eval else None
+        ),
+        service_provider_name=(
+            warranty_eval["supplier_name"]
+            if (warranty_eval and warranty_eval["status"] == "Warranty Active")
+            else None
+        ),
+        service_provider_contact=(
+            warranty_eval["supplier_email"] or warranty_eval["supplier_phone"]
+            if (warranty_eval and warranty_eval["status"] == "Warranty Active")
+            else None
+        ),
+        repair_workflow_stage=(
+            f"Auto-Classified as E-Waste (Defect #{occ_num})"
+            if auto_ewaste
+            else (warranty_eval["routing"] if warranty_eval else "Reported")
+        ),
+        defect_occurrence_number=occ_num,
+        auto_warranty_status=warranty_eval["status"] if warranty_eval else None,
+        supplier_email_draft=warranty_eval["email_draft"] if warranty_eval else None,
+        auto_ewaste_triggered=auto_ewaste,
     )
     db.add(fault)
+    db.flush()
 
-    # Sync Asset status & condition
-    if payload.asset_id:
-        asset = db.query(Asset).filter(Asset.id == payload.asset_id).first()
-        if asset:
+    # Sync Asset status, 3rd-Defect Auto E-Waste, OR Auto-Assign Technician when Warranty Expired
+    if asset:
+        if auto_ewaste:
+            prev_asset_status = asset.status.value
+            asset.status = AssetStatus.RETIRED
+            asset.condition = "E-Waste"
+            asset.is_active = False
+            asset.location_status = "E-Waste Processing"
+
+            # Close any open allocations on this unit so it cannot remain in use
+            active_allocs = db.query(EquipmentAllocationRecord).filter(
+                EquipmentAllocationRecord.asset_id == asset.id,
+                EquipmentAllocationRecord.availability_status == "In Use"
+            ).all()
+            for al in active_allocs:
+                al.availability_status = "E-Waste"
+                al.condition = "E-Waste"
+                al.returned_date = datetime.utcnow()
+
+            # Register into separate E-Waste table automatically
+            existing_ew = db.query(EWasteItem).filter(
+                EWasteItem.asset_id == asset.id,
+                EWasteItem.status != EWasteStatus.REJECTED
+            ).first()
+            if not existing_ew:
+                batch_no = f"EW-AUTO-{datetime.utcnow().strftime('%Y%m')}-{uuid.uuid4().hex[:4].upper()}"
+                ew_item = EWasteItem(
+                    batch_number=batch_no,
+                    item_name=asset.name,
+                    category=_map_asset_to_ewaste_category(asset.category),
+                    asset_id=asset.id,
+                    lab_id=asset.lab_id,
+                    serial_number=asset.serial_number,
+                    estimated_weight_kg=5.0,
+                    hazardous_substances="Electronic PCB / Solder / Power Supply Components",
+                    reason_for_condemnation=f"Automatic E-Waste Classification triggered on 3rd Defect ({report_num}): {title} - {payload.description.strip()}",
+                    status=EWasteStatus.APPROVED,
+                    recommended_by_id=current_user.id,
+                    recommended_date=datetime.utcnow(),
+                    damage_details=payload.description.strip(),
+                    condition_at_recommendation="E-Waste",
+                    original_cost=asset.purchase_cost,
+                    purchase_date_str=asset.purchase_date.strftime("%Y-%m-%d") if asset.purchase_date else None,
+                    requires_principal_approval=False,
+                    approval_notes=f"Auto-classified as E-Waste after {occ_num} separate defect incidents.",
+                    approval_date=datetime.utcnow(),
+                    disposal_method="Scheduled E-Waste Condemnation",
+                    responsible_person=current_user.full_name,
+                )
+                db.add(ew_item)
+
+            db.add(InventoryHistory(
+                asset_id=asset.id,
+                user_id=current_user.id,
+                action="Auto-Classified E-Waste (3rd Defect)",
+                previous_status=prev_asset_status,
+                new_status=AssetStatus.RETIRED.value,
+                reason=f"3rd defect recorded ({report_num}). Asset automatically moved to E-Waste & blocked from allocation.",
+            ))
+        else:
             asset.status = AssetStatus.FAULT_REPORTED
-            if payload.condition_reported:
-                asset.condition = payload.condition_reported
-            elif not asset.condition:
-                asset.condition = "Not Working"
+            asset.condition = payload.condition_reported or "Not Working"
+            db.add(InventoryHistory(
+                asset_id=asset.id,
+                user_id=current_user.id,
+                action=f"Defect #{occ_num} Recorded",
+                previous_status=asset.status.value,
+                new_status=AssetStatus.FAULT_REPORTED.value,
+                reason=f"[{report_num}] {title} ({warranty_eval['status'] if warranty_eval else 'Recorded'})",
+            ))
+
+            # Case B: Warranty Expired -> automatically assign to active college technician
+            if warranty_eval and warranty_eval["status"] == "Warranty Expired":
+                tech = db.query(User).filter(User.role == UserRole.TECHNICIAN, User.is_active == True).order_by(User.id.asc()).first()
+                if tech:
+                    fault.status = FaultStatus.ASSIGNED
+                    asset.status = AssetStatus.UNDER_REPAIR
+                    rj = RepairJob(
+                        fault_id=fault.id,
+                        technician_id=tech.id,
+                        assigned_by_id=current_user.id,
+                        status=FaultStatus.ASSIGNED,
+                        assignment_notes="Auto-assigned to college technician after Warranty Expired detection.",
+                    )
+                    db.add(rj)
 
     db.commit()
     db.refresh(fault)
@@ -363,25 +587,53 @@ def report_fault(
     # Initial history log
     _log_status_transition(
         db, fault, current_user,
-        action="Reported",
+        action="Auto E-Waste (3rd Defect)" if auto_ewaste else (f"Reported ({warranty_eval['status']})" if warranty_eval else "Reported"),
         prev_status=None,
-        new_status=FaultStatus.REPORTED.value,
+        new_status=fault.status.value,
         reason=payload.description.strip()
     )
     db.commit()
 
-    # Dispatch alerts to Technician, Store In-charge (Server), and HOD
-    notification_title = f"{'⚠️ CRITICAL SAFETY HAZARD' if fault.is_safety_hazard else 'New Fault Reported'}: {fault.report_number}"
-    for target_role in [UserRole.TECHNICIAN, UserRole.SERVER, UserRole.HOD]:
-        create_notification(
-            db,
-            title=notification_title,
-            message=f"{fault.title} ({fault.condition_reported or 'Not Working'}) reported in Lab {fault.lab_id} by {current_user.full_name} (Priority: {fault.priority.value}).",
-            role=target_role,
-            link="/faults"
-        )
+    # Dispatch role-based notifications
+    if auto_ewaste and asset:
+        for target_role in [UserRole.SERVER, UserRole.ADMIN, UserRole.HOD]:
+            create_notification(
+                db,
+                title=f"Auto E-Waste Classified (3rd Defect): {asset.asset_id}",
+                message=f"{asset.name} ({asset.asset_id}) reached defect #{occ_num} via {report_num} and was automatically classified as E-Waste and excluded from usable stock.",
+                role=target_role,
+                link="/ewaste"
+            )
+    elif warranty_eval and warranty_eval["status"] == "Warranty Active":
+        for target_role in [UserRole.SERVER, UserRole.ADMIN]:
+            create_notification(
+                db,
+                title=f"Warranty Active Service Request: {fault.report_number}",
+                message=f"{asset.name if asset else 'Equipment'} has Active Warranty (expires {warranty_eval['warranty_expiry']}). Service request & draft generated for {warranty_eval['supplier_name']}.",
+                role=target_role,
+                link="/faults"
+            )
+    elif warranty_eval and warranty_eval["status"] == "Warranty Expired":
+        for target_role in [UserRole.TECHNICIAN, UserRole.SERVER, UserRole.HOD]:
+            create_notification(
+                db,
+                title=f"Warranty Expired — Technician Assigned: {fault.report_number}",
+                message=f"{asset.name if asset else 'Equipment'} warranty expired ({warranty_eval['warranty_expiry']}). Routed to college technician for inspection & cost estimate.",
+                role=target_role,
+                link="/faults"
+            )
+    else:
+        notification_title = f"{'⚠️ CRITICAL SAFETY HAZARD' if fault.is_safety_hazard else 'New Fault Reported'}: {fault.report_number}"
+        for target_role in [UserRole.SERVER, UserRole.ADMIN, UserRole.HOD]:
+            create_notification(
+                db,
+                title=notification_title,
+                message=f"{fault.title} ({fault.condition_reported or 'Not Working'}) reported in Lab {fault.lab_id} by {current_user.full_name} ({warranty_eval['status'] if warranty_eval else 'Standard'}).",
+                role=target_role,
+                link="/faults"
+            )
 
-    log_audit(db, "REPORT_FAULT", "FaultReport", str(fault.id), current_user, f"Reported fault {fault.report_number}. Safety hazard: {fault.is_safety_hazard}")
+    log_audit(db, "REPORT_FAULT", "FaultReport", str(fault.id), current_user, f"Reported {fault.report_number}. Defect#: {occ_num}, Warranty: {fault.auto_warranty_status}, AutoEWaste: {auto_ewaste}")
     return _format_fault_response(fault)
 
 

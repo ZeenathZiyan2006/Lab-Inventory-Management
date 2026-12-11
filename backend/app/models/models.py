@@ -67,12 +67,20 @@ class PurchaseStatus(str, enum.Enum):
     PENDING_APPROVAL = "Pending Approval"
     DRAFT = "Draft"
     SUBMITTED = "Submitted"
+    SUBMITTED_TO_HOD = "Submitted to HOD"
+    HOD_APPROVED = "HOD Approved"
+    HOD_REJECTED = "HOD Rejected"
+    SUBMITTED_TO_PRINCIPAL = "Submitted to Principal"
+    PRINCIPAL_APPROVED = "Principal Approved"
+    PRINCIPAL_REJECTED = "Principal Rejected"
+    PURCHASE_AUTHORIZED = "Purchase Authorized"
     UNDER_REVIEW = "Under Review"
     APPROVED = "Approved"
     REJECTED = "Rejected"
     ORDERED = "Ordered"
     PARTIALLY_RECEIVED = "Partially Received"
     RECEIVED = "Received"
+    COMPLETED = "Completed"
     CLOSED = "Closed"
     CANCELLED = "Cancelled"
     MORE_INFO_REQUESTED = "More Info Requested"
@@ -213,6 +221,7 @@ class Asset(Base):
     guarantee_start_date = Column(DateTime, nullable=True)
     guarantee_end_date = Column(DateTime, nullable=True)
     guarantee_duration = Column(String(80), nullable=True)
+    defect_count = Column(Integer, default=0, nullable=False)
 
     laboratory = relationship("Laboratory", back_populates="assets")
     department = relationship("Department")
@@ -380,6 +389,10 @@ class FaultReport(Base):
     repair_workflow_stage = Column(String(80), nullable=True)  # Reported, Under Review, Warranty Verification, Warranty Service Requested, Repair Approval Pending, Under Repair, Repair Completed, Beyond Repair
     repair_warranty_info = Column(String(150), nullable=True)
     service_report_url = Column(String(255), nullable=True)
+    defect_occurrence_number = Column(Integer, nullable=True)
+    auto_warranty_status = Column(String(80), nullable=True)
+    supplier_email_draft = Column(Text, nullable=True)
+    auto_ewaste_triggered = Column(Boolean, default=False)
 
     asset = relationship("Asset", back_populates="fault_reports")
     bulk_item = relationship("BulkInventory", back_populates="fault_reports")
@@ -604,6 +617,10 @@ class PurchaseRequest(Base):
     installation_status = Column(String(80), nullable=True)
     warranty_duration = Column(String(80), nullable=True)
     guarantee_duration = Column(String(80), nullable=True)
+    specifications = Column(Text, nullable=True)
+    is_high_value = Column(Boolean, default=False)
+    purchase_report_snapshot = Column(Text, nullable=True)
+    invoice_number = Column(String(100), nullable=True)
     
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -1072,3 +1089,36 @@ class EquipmentMovementUpdate(Base):
 
     movement = relationship("EquipmentMovement", back_populates="updates")
     user = relationship("User")
+
+
+class EquipmentAllocationRecord(Base):
+    """Individual item-level allocation and return records (e.g., 5 allocated units out of 7 total keyboards)."""
+    __tablename__ = "equipment_allocations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    allocation_code = Column(String(60), unique=True, index=True, nullable=False)
+    equipment_id_code = Column(String(100), index=True, nullable=False)
+    equipment_name = Column(String(150), nullable=False)
+    bulk_id = Column(Integer, ForeignKey("bulk_inventory.id", ondelete="SET NULL"), nullable=True)
+    asset_id = Column(Integer, ForeignKey("assets.id", ondelete="SET NULL"), nullable=True)
+    lab_id = Column(Integer, ForeignKey("laboratories.id"), nullable=True)
+
+    assigned_to_person = Column(String(150), nullable=False)
+    assigned_department = Column(String(150), nullable=True)
+    assigned_location = Column(String(200), nullable=False)
+    allocated_date = Column(DateTime, default=datetime.utcnow, nullable=False)
+    returned_date = Column(DateTime, nullable=True)
+    condition = Column(String(80), default="Working", nullable=False)
+    availability_status = Column(String(50), default="In Use", nullable=False)  # In Use, Returned, Available, E-Waste
+    notes = Column(Text, nullable=True)
+
+    allocated_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    returned_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    bulk_item = relationship("BulkInventory")
+    asset = relationship("Asset")
+    laboratory = relationship("Laboratory")
+    allocated_by = relationship("User", foreign_keys=[allocated_by_id])
+    returned_by = relationship("User", foreign_keys=[returned_by_id])

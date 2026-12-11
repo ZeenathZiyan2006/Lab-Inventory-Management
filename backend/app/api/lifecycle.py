@@ -1046,15 +1046,21 @@ def get_server_item_lifecycle_tracker(
         PurchaseStatus.PARTIALLY_RECEIVED,
         PurchaseStatus.RECEIVED,
         PurchaseStatus.PROCURED,
+        PurchaseStatus.COMPLETED,
         PurchaseStatus.CLOSED,
     }
     to_purchase_statuses = {
         PurchaseStatus.DRAFT,
         PurchaseStatus.SUBMITTED,
+        PurchaseStatus.SUBMITTED_TO_HOD,
         PurchaseStatus.PENDING_APPROVAL,
+        PurchaseStatus.HOD_APPROVED,
+        PurchaseStatus.SUBMITTED_TO_PRINCIPAL,
         PurchaseStatus.UNDER_REVIEW,
         PurchaseStatus.MORE_INFO_REQUESTED,
+        PurchaseStatus.PRINCIPAL_APPROVED,
         PurchaseStatus.APPROVED,
+        PurchaseStatus.PURCHASE_AUTHORIZED,
         PurchaseStatus.AWAITING_PROCUREMENT,
     }
     for pr in purchase_requests:

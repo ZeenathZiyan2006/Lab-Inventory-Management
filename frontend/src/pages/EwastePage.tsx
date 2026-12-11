@@ -27,6 +27,7 @@ export const EwastePage: React.FC = () => {
   const [labs, setLabs] = useState<any[]>([]);
   const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(false);
+  const [defectHistoryItem, setDefectHistoryItem] = useState<any>(null);
 
   // Recommend Modal
   const [showRecommendModal, setShowRecommendModal] = useState(false);
@@ -277,7 +278,8 @@ export const EwastePage: React.FC = () => {
               <thead>
                 <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
                   <th className="py-3 px-4">Batch #</th>
-                  <th className="py-3 px-4">Equipment & Lab</th>
+                  <th className="py-3 px-4">Equipment & Location</th>
+                  <th className="py-3 px-4">Condition & Defects</th>
                   <th className="py-3 px-4">Reason & Damage</th>
                   <th className="py-3 px-4">Recommended / Reviewed</th>
                   <th className="py-3 px-4">Status</th>
@@ -293,7 +295,23 @@ export const EwastePage: React.FC = () => {
                     </td>
                     <td className="py-3 px-4">
                       <div className="font-bold text-slate-900">{it.item_name}</div>
-                      <div className="text-[10px] text-slate-500">{it.asset_custom_id || 'Manual'} • {it.lab_name}</div>
+                      <div className="text-[10px] text-slate-500">{it.asset_custom_id || 'Manual'} • {it.lab_name || `Lab ${it.lab_id || ''}`}</div>
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="font-semibold text-slate-800">{it.asset_condition || it.condition_at_recommendation || 'E-Waste'}</div>
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${(it.defect_count ?? 0) >= 3 ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-700'}`}>
+                          Defects: {it.defect_count ?? 0}
+                        </span>
+                        {it.defect_history && it.defect_history.length > 0 && (
+                          <button
+                            onClick={() => setDefectHistoryItem(it)}
+                            className="text-[10px] text-cyan-700 hover:underline font-semibold"
+                          >
+                            View History ({it.defect_history.length})
+                          </button>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 px-4 max-w-xs">
                       <div className="text-slate-800">{it.reason_for_condemnation}</div>
@@ -498,6 +516,37 @@ export const EwastePage: React.FC = () => {
                 <button type="submit" className="px-4 py-2 bg-navy-900 text-white rounded-xl font-semibold">Save Changes</button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* DEFECT HISTORY MODAL */}
+      {defectHistoryItem && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full overflow-hidden border border-slate-200">
+            <div className="bg-navy-900 text-white p-4 flex justify-between items-center">
+              <div>
+                <h3 className="font-semibold text-sm">Equipment Defect History: {defectHistoryItem.item_name}</h3>
+                <span className="text-[10px] text-slate-300 font-mono">{defectHistoryItem.asset_custom_id || defectHistoryItem.batch_number}</span>
+              </div>
+              <button onClick={() => setDefectHistoryItem(null)}><X className="h-5 w-5" /></button>
+            </div>
+            <div className="p-5 space-y-2.5 text-xs max-h-[70vh] overflow-y-auto">
+              {(defectHistoryItem.defect_history || []).map((dh: any) => (
+                <div key={dh.fault_id} className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
+                  <div className="flex justify-between font-bold text-navy-900">
+                    <span>Defect #{dh.defect_occurrence_number}: {dh.report_number} — {dh.title}</span>
+                    <span className="text-[10px] text-slate-500">{dh.reported_at ? new Date(dh.reported_at).toLocaleDateString() : ''}</span>
+                  </div>
+                  <div className="text-slate-700">{dh.description}</div>
+                  <div className="text-[11px] text-slate-600">
+                    Warranty: <strong>{dh.auto_warranty_status || 'N/A'}</strong> • Status: <strong>{dh.status}</strong>
+                    {dh.repair_work_performed ? ` • Repair: ${dh.repair_work_performed}` : ''}
+                    {dh.repair_cost ? ` (₹${dh.repair_cost})` : ''}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}

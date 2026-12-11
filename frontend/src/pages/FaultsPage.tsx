@@ -148,6 +148,22 @@ interface FaultReport {
   repair_workflow_stage?: string;
   repair_warranty_info?: string;
   service_report_url?: string;
+  defect_occurrence_number?: number;
+  auto_warranty_status?: string;
+  supplier_email_draft?: string;
+  auto_ewaste_triggered?: boolean;
+  warranty_detection?: {
+    status: string;
+    warranty_active?: boolean;
+    warranty_expiry?: string;
+    remaining_days?: number;
+    supplier_name?: string;
+    supplier_email?: string;
+    supplier_phone?: string;
+    email_verified?: boolean;
+    supplier_email_draft?: string;
+  };
+  asset_defect_count?: number;
   asset_purchase_info?: {
     purchase_date?: string;
     purchase_cost?: number;
@@ -1184,6 +1200,28 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
                       <div className="text-[11px] text-slate-500 mt-0.5">
                         {fault.fault_category}
                       </div>
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {fault.auto_warranty_status && (
+                          <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            fault.auto_warranty_status === 'Warranty Active'
+                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                              : fault.auto_warranty_status === 'Warranty Expired'
+                                ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                                : 'bg-slate-100 text-slate-700 border border-slate-200'
+                          }`}>
+                            {fault.auto_warranty_status}
+                          </span>
+                        )}
+                        {fault.defect_occurrence_number != null && (
+                          <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            fault.auto_ewaste_triggered || fault.defect_occurrence_number >= 3
+                              ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                              : 'bg-indigo-50 text-indigo-800 border border-indigo-200'
+                          }`}>
+                            Defect #{fault.defect_occurrence_number}/3 {fault.auto_ewaste_triggered ? '• Auto E-Waste' : ''}
+                          </span>
+                        )}
+                      </div>
                       {fault.attachment_url && (
                         <a
                           href={fault.attachment_url}
@@ -1684,6 +1722,56 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
                   {selectedDetailFault.description}
                 </p>
               </div>
+
+              {/* Auto Warranty Detection & 3-Strike E-Waste Banner */}
+              {(selectedDetailFault.auto_warranty_status || selectedDetailFault.auto_ewaste_triggered) && (
+                <div className={`rounded-xl p-3.5 border space-y-2 ${
+                  selectedDetailFault.auto_ewaste_triggered
+                    ? 'bg-rose-50 border-rose-300'
+                    : selectedDetailFault.auto_warranty_status === 'Warranty Active'
+                      ? 'bg-emerald-50 border-emerald-200'
+                      : selectedDetailFault.auto_warranty_status === 'Warranty Expired'
+                        ? 'bg-amber-50 border-amber-200'
+                        : 'bg-slate-50 border-slate-200'
+                }`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-slate-900 text-xs">
+                      Automatic Warranty Detection: {selectedDetailFault.auto_warranty_status || 'Warranty Information Unavailable'}
+                    </span>
+                    {selectedDetailFault.defect_occurrence_number != null && (
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        selectedDetailFault.auto_ewaste_triggered || selectedDetailFault.defect_occurrence_number >= 3
+                          ? 'bg-rose-600 text-white'
+                          : 'bg-indigo-100 text-indigo-900'
+                      }`}>
+                        Physical Equipment Defect #{selectedDetailFault.defect_occurrence_number} of 3
+                      </span>
+                    )}
+                  </div>
+                  {selectedDetailFault.auto_ewaste_triggered && (
+                    <div className="text-xs font-semibold text-rose-800 bg-white/80 p-2 rounded-lg border border-rose-200">
+                      3rd defect reached on this individual equipment ID: Automatically classified as E-Waste, retired from usable inventory, and registered in E-Waste Management.
+                    </div>
+                  )}
+                  {selectedDetailFault.supplier_email_draft && (
+                    <div className="bg-white border border-emerald-200 rounded-lg p-2.5 space-y-1.5 text-[11px]">
+                      <div className="flex justify-between items-center">
+                        <span className="font-bold text-emerald-900">Supplier / OEM Warranty Claim Email Draft</span>
+                        <button
+                          type="button"
+                          onClick={() => navigator.clipboard?.writeText(selectedDetailFault.supplier_email_draft || '')}
+                          className="px-2 py-0.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-900 rounded font-semibold text-[10px]"
+                        >
+                          Copy Draft
+                        </button>
+                      </div>
+                      <pre className="whitespace-pre-wrap font-sans text-slate-700 text-[11px] bg-slate-50 p-2 rounded border border-slate-200">
+                        {selectedDetailFault.supplier_email_draft}
+                      </pre>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Purchase & Warranty Information Panel (Part 6 & 7) */}
               {(selectedDetailFault.asset_purchase_info || selectedDetailFault.condition_reported || selectedDetailFault.repair_workflow_stage) && (
@@ -2534,6 +2622,22 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
             </div>
             <div className="p-6 space-y-3 text-xs">
               {warError && <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl">{warError}</div>}
+              {showWarrantyModal.auto_warranty_status && (
+                <div className={`p-3 rounded-xl border text-[11px] space-y-1 ${
+                  showWarrantyModal.auto_warranty_status === 'Warranty Active'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : showWarrantyModal.auto_warranty_status === 'Warranty Expired'
+                      ? 'bg-amber-50 border-amber-200 text-amber-900'
+                      : 'bg-slate-50 border-slate-200 text-slate-800'
+                }`}>
+                  <div><strong>Automatic System Warranty Verdict:</strong> {showWarrantyModal.auto_warranty_status}</div>
+                  {showWarrantyModal.supplier_email_draft && (
+                    <pre className="whitespace-pre-wrap font-sans text-[10px] bg-white p-2 rounded border border-emerald-200 mt-1 max-h-28 overflow-y-auto">
+                      {showWarrantyModal.supplier_email_draft}
+                    </pre>
+                  )}
+                </div>
+              )}
               {showWarrantyModal.asset_purchase_info && (
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] space-y-1">
                   <div><strong>Recorded Warranty:</strong> {showWarrantyModal.asset_purchase_info.warranty_status || 'Not Recorded'} • <strong>Guarantee:</strong> {showWarrantyModal.asset_purchase_info.guarantee_status || 'Not Recorded'}</div>

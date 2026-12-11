@@ -9,7 +9,7 @@ from app.core.database import get_db
 from app.core.permissions import get_current_user, require_roles
 from app.models.models import (
     Asset, EWasteItem, EWasteStatus, EWasteCategory, AssetStatus,
-    Laboratory, User, UserRole, InventoryHistory
+    Laboratory, User, UserRole, InventoryHistory, FaultReport
 )
 from app.services.notification_service import create_notification
 from app.services.audit_service import log_audit
@@ -58,6 +58,17 @@ class EWasteDispatchRequest(BaseModel):
     responsible_person: Optional[str] = None
 
 def _serialize_ewaste_item(item: EWasteItem) -> dict:
+    defect_history = []
+    if item.asset and getattr(item.asset, "fault_reports", None):
+        for f in sorted(item.asset.fault_reports, key=lambda x: x.created_at or datetime.min, reverse=True):
+            defect_history.append({
+                "id": f.id,
+                "report_number": f.report_number,
+                "defect_occurrence_number": f.defect_occurrence_number,
+                "title": f.title,
+                "status": f.status.value if hasattr(f.status, "value") else str(f.status),
+                "created_at": f.created_at.isoformat() if f.created_at else None,
+            })
     return {
         "id": item.id,
         "batch_number": item.batch_number,
@@ -65,6 +76,9 @@ def _serialize_ewaste_item(item: EWasteItem) -> dict:
         "category": item.category.value if hasattr(item.category, "value") else str(item.category),
         "asset_id": item.asset_id,
         "asset_custom_id": item.asset.asset_id if item.asset else None,
+        "asset_condition": item.asset.condition if item.asset else (item.condition_at_recommendation or "E-Waste"),
+        "defect_count": item.asset.defect_count if (item.asset and item.asset.defect_count is not None) else len(defect_history),
+        "defect_history": defect_history,
         "lab_id": item.lab_id,
         "lab_name": item.laboratory.name if item.laboratory else f"Lab {item.lab_id}",
         "serial_number": item.serial_number or (item.asset.serial_number if item.asset else None),

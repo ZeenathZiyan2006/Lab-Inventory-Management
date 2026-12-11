@@ -7,6 +7,7 @@ from app.models.models import (
     Department, Laboratory, User, UserRole, Asset, BulkInventory,
     FaultReport, RepairJob, TransferRequest, PurchaseRequest, TimetableSlot,
     Notification, InventoryHistory, FaultStatusHistory, RepairPartItem,
+    EquipmentAllocationRecord,
     AssetStatus, FaultPriority, FaultStatus, TransferStatus, PurchaseStatus
 )
 
@@ -1641,6 +1642,54 @@ def ensure_master_workflow_examples():
             open_psu_fault = db.query(FaultReport).filter(FaultReport.report_number == "SMVITM-FLT-2026-F107-01").first()
             if open_psu_fault and open_psu_fault.repair_job and not open_psu_fault.repair_job.parts_requested:
                 open_psu_fault.repair_job.parts_requested = "500W 80+ Bronze PSU Power Supply Module"
+
+        # Backfill defect_count for assets with existing historical faults (non-destructive)
+        for asset_row in db.query(Asset).filter(Asset.defect_count == 0).all():
+            f_cnt = db.query(FaultReport).filter(FaultReport.asset_id == asset_row.id).count()
+            if f_cnt > 0:
+                asset_row.defect_count = f_cnt
+
+        # Non-destructive example pool for Equipment Usage & Individual Allocations (7 total, 5 used, 2 remaining)
+        kb_bulk = db.query(BulkInventory).filter(BulkInventory.name == "USB Keyboards").first()
+        if not kb_bulk and lab1:
+            kb_bulk = BulkInventory(
+                name="USB Keyboards",
+                category="Peripherals",
+                department_id=lab1.department_id or 1,
+                lab_id=lab1.id,
+                total_quantity=7,
+                working_quantity=7,
+                damaged_quantity=0,
+                missing_quantity=0,
+                under_repair_quantity=0,
+                min_threshold=2,
+                qr_code=f"BULK:{lab1.id}:USB_KEYBOARDS"
+            )
+            db.add(kb_bulk)
+            db.flush()
+            stations = [
+                ("KB-UNIT-01", "Faculty Desk - Ms. Kavya R", "Bench F107-01"),
+                ("KB-UNIT-02", "Student Terminal 02", "Bench F107-02"),
+                ("KB-UNIT-03", "Student Terminal 03", "Bench F107-03"),
+                ("KB-UNIT-04", "Student Terminal 04", "Bench F107-04"),
+                ("KB-UNIT-05", "Student Terminal 05", "Bench F107-05"),
+            ]
+            for eq_code, person, loc in stations:
+                db.add(EquipmentAllocationRecord(
+                    allocation_code=f"ALLOC-SEED-{eq_code}",
+                    equipment_id_code=eq_code,
+                    equipment_name="USB Keyboards",
+                    bulk_id=kb_bulk.id,
+                    lab_id=lab1.id,
+                    assigned_to_person=person,
+                    assigned_department="AI & Data Science",
+                    assigned_location=loc,
+                    allocated_date=now - timedelta(days=12),
+                    condition="Working",
+                    availability_status="In Use",
+                    notes="Allocated active workstation unit",
+                    allocated_by_id=u_srv.id if u_srv else None,
+                ))
 
         db.commit()
         logger.info("Master workflow example records ensured safely.")

@@ -323,6 +323,7 @@ class AssetResponse(BaseModel):
     guarantee_status: str = "Not Recorded"
     remaining_guarantee_days: Optional[int] = None
     guarantee_expiring_soon: bool = False
+    defect_count: int = 0
 
     class Config:
         from_attributes = True
@@ -368,6 +369,8 @@ class AssetDetailResponse(AssetResponse):
     documents: List[EquipmentDocumentResponse] = []
     movements: List[Any] = []
     previous_repair_expenses: float = 0.0
+    defect_history: List[Any] = []
+    allocations: List[Any] = []
 
 class BulkInventoryCreate(BaseModel):
     name: str
@@ -406,6 +409,8 @@ class BulkInventoryResponse(BaseModel):
     missing_quantity: int
     under_repair_quantity: int
     min_threshold: int
+    in_use_count: Optional[int] = 0
+    remaining_available: Optional[int] = None
     is_low_stock: Optional[bool] = False
     qr_code: Optional[str] = None
     created_at: datetime
@@ -588,6 +593,12 @@ class FaultReportResponse(BaseModel):
     repair_workflow_stage: Optional[str] = None
     repair_warranty_info: Optional[str] = None
     service_report_url: Optional[str] = None
+    defect_occurrence_number: Optional[int] = None
+    auto_warranty_status: Optional[str] = None
+    supplier_email_draft: Optional[str] = None
+    auto_ewaste_triggered: bool = False
+    warranty_detection: Optional[Any] = None
+    asset_defect_count: Optional[int] = None
     asset_purchase_info: Optional[Any] = None
     created_at: datetime
     updated_at: datetime
@@ -777,6 +788,8 @@ class PurchaseRequestCreate(BaseModel):
     supplier_contact: Optional[str] = None
     quotation_ref: Optional[str] = None
     attachment_url: Optional[str] = None
+    specifications: Optional[str] = None
+    is_high_value: Optional[bool] = None
     is_draft: Optional[bool] = False
 
 class PurchaseApproval(BaseModel):
@@ -805,6 +818,7 @@ class GoodsReceiptCreate(BaseModel):
     manufacturer: Optional[str] = None
     model: Optional[str] = None
     warranty_expiry: Optional[datetime] = None
+    invoice_number: Optional[str] = None
 
 class PurchaseResponse(BaseModel):
     id: int
@@ -868,6 +882,10 @@ class PurchaseResponse(BaseModel):
     installation_status: Optional[str] = None
     warranty_duration: Optional[str] = None
     guarantee_duration: Optional[str] = None
+    specifications: Optional[str] = None
+    is_high_value: bool = False
+    purchase_report_snapshot: Optional[Any] = None
+    invoice_number: Optional[str] = None
 
 
 class PurchaseDeliveryTrackingUpdate(BaseModel):
@@ -882,6 +900,10 @@ class PurchaseDeliveryTrackingUpdate(BaseModel):
     assigned_lab_id: Optional[int] = None
     warranty_duration: Optional[str] = None
     guarantee_duration: Optional[str] = None
+    specifications: Optional[str] = None
+    is_high_value: bool = False
+    purchase_report_snapshot: Optional[Any] = None
+    invoice_number: Optional[str] = None
     notes: Optional[str] = None
 
     class Config:
@@ -1397,3 +1419,21 @@ class EWasteUpdateRequest(BaseModel):
     reason_for_condemnation: Optional[str] = None
     damage_details: Optional[str] = None
     condition_at_recommendation: Optional[str] = None
+
+
+class EquipmentAllocationCreate(BaseModel):
+    bulk_id: Optional[int] = None
+    asset_id: Optional[int] = None
+    lab_id: Optional[int] = None
+    quantity: int = Field(default=1, ge=1, le=50)
+    equipment_id_prefix: Optional[str] = None
+    assigned_to_person: str
+    assigned_department: Optional[str] = None
+    assigned_location: str
+    condition: Optional[str] = "Working"
+    notes: Optional[str] = None
+
+
+class EquipmentAllocationReturn(BaseModel):
+    condition: Optional[str] = "Working"
+    notes: Optional[str] = None

@@ -87,6 +87,7 @@ interface Asset {
   purchase_date?: string;
   purchase_cost?: number;
   warranty_expiry?: string;
+  defect_count?: number;
   created_at: string;
   telemetry?: {
     is_online?: boolean;
@@ -112,9 +113,31 @@ interface BulkItem {
   damaged_quantity: number;
   missing_quantity: number;
   under_repair_quantity: number;
+  in_use_count?: number;
+  remaining_available?: number;
   min_threshold: number;
   is_low_stock?: boolean;
   qr_code?: string;
+}
+
+interface EquipmentAllocation {
+  id: number;
+  equipment_id_code: string;
+  equipment_name: string;
+  asset_id?: number;
+  bulk_id?: number;
+  lab_id: number;
+  lab_name?: string;
+  assigned_to_person: string;
+  assigned_department?: string;
+  assigned_location?: string;
+  quantity: number;
+  allocated_date: string;
+  returned_date?: string;
+  condition: string;
+  availability_status: string;
+  notes?: string;
+  allocated_by_name?: string;
 }
 
 interface Laboratory {
@@ -152,6 +175,8 @@ interface AssetDetail extends Asset {
   active_fault?: any;
   documents?: any[];
   movements?: any[];
+  defect_history?: any[];
+  allocations?: EquipmentAllocation[];
   previous_repair_expenses?: number;
 }
 
@@ -168,7 +193,22 @@ const ALLOWED_TRANSITIONS: Record<string, string[]> = {
 
 export const InventoryPage: React.FC = () => {
   const { user } = useAuth();
-  const [tab, setTab] = useState<'assets' | 'bulk'>('assets');
+  const [tab, setTab] = useState<'assets' | 'bulk' | 'allocations'>('assets');
+  const [allocationsList, setAllocationsList] = useState<EquipmentAllocation[]>([]);
+  const [usageSummary, setUsageSummary] = useState<any[]>([]);
+  const [allocFilterStatus, setAllocFilterStatus] = useState<string>('');
+  const [showAllocModal, setShowAllocModal] = useState(false);
+  const [allocTargetBulk, setAllocTargetBulk] = useState<BulkItem | null>(null);
+  const [allocTargetAsset, setAllocTargetAsset] = useState<Asset | null>(null);
+  const [allocPerson, setAllocPerson] = useState('');
+  const [allocDept, setAllocDept] = useState('AI & Data Science');
+  const [allocLocation, setAllocLocation] = useState('');
+  const [allocEquipCode, setAllocEquipCode] = useState('');
+  const [allocQty, setAllocQty] = useState(1);
+  const [allocCondition, setAllocCondition] = useState('Working');
+  const [allocNotes, setAllocNotes] = useState('');
+  const [allocError, setAllocError] = useState<string | null>(null);
+  const [allocSaving, setAllocSaving] = useState(false);
   const [labs, setLabs] = useState<Laboratory[]>([]);
   const [selectedLab, setSelectedLab] = useState<string>('');
   const [search, setSearch] = useState('');
@@ -303,6 +343,7 @@ export const InventoryPage: React.FC = () => {
         setShowStatusModal(null);
         setShowAdjustBulk(null);
         setShowTelemetryModal(false);
+        setShowAllocModal(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -404,16 +445,114 @@ export const InventoryPage: React.FC = () => {
           setTotalCount(res.length);
           setTotalPages(1);
         }
-      } else {
+      } else if (tab === 'bulk') {
         let endpoint = `/inventory/bulk?`;
         if (selectedLab) endpoint += `lab_id=${selectedLab}&`;
         const data = await apiRequest<BulkItem[]>(endpoint);
         setBulkItems(data);
+      } else {
+        await loadAllocationsData();
       }
     } catch (err) {
       console.error(err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadAllocationsData = async () => {
+    try {
+      let allocUrl = `/inventory/allocations?`;
+      if (selectedLab) allocUrl += `lab_id=${selectedLab}&`;
+      if (allocFilterStatus) allocUrl += `availability_status=${encodeURIComponent(allocFilterStatus)}&`;
+      let usageUrl = `/inventory/usage-summary`;
+      if (selectedLab) usageUrl += `?lab_id=${selectedLab}`;
+      const [allocRes, usageRes] = await Promise.all([
+        apiRequest<EquipmentAllocation[]>(allocUrl),
+        apiRequest<any[]>(usageUrl),
+      ]);
+      setAllocationsList(allocRes);
+      setUsageSummary(usageRes);
+    } catch (err) {
+      console.error('Failed to load allocations', err);
+    }
+  };
+
+  const handleOpenAllocForBulk = async (bulk: BulkItem) => {
+    setAllocTargetBulk(bulk);
+    setAllocTargetAsset(null);
+    setAllocPerson('');
+    setAllocDept('AI & Data Science');
+    setAllocLocation(bulk.lab_name ? `${bulk.lab_name} Workstation` : 'Workstation');
+    setAllocEquipCode(`${bulk.name.slice(0, 3).toUpperCase()}-UNIT-${String((bulk.in_use_count || 0) + 1).padStart(2, '0')}`);
+    setAllocQty(1);
+    setAllocCondition('Working');
+    setAllocNotes('');
+    setAllocError(null);
+    setShowAllocModal(true);
+    await loadAllocationsData();
+  };
+
+  const handleOpenAllocForAsset = (asset: Asset) => {
+    setAllocTargetAsset(asset);
+    setAllocTargetBulk(null);
+    setAllocPerson('');
+    setAllocDept('AI & Data Science');
+    setAllocLocation(asset.location_in_lab || asset.lab_name || 'Lab Bench');
+    setAllocEquipCode(asset.asset_id);
+    setAllocQty(1);
+    setAllocCondition(asset.condition || 'Working');
+    setAllocNotes('');
+    setAllocError(null);
+    setShowAllocModal(true);
+  };
+
+  const handleCreateAllocation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!allocPerson.trim()) {
+      setAllocError('Please enter the assigned person or lab user name.');
+      return;
+    }
+    setAllocSaving(true);
+    setAllocError(null);
+    try {
+      await apiRequest('/inventory/allocations', {
+        method: 'POST',
+        body: JSON.stringify({
+          asset_id: allocTargetAsset ? allocTargetAsset.id : null,
+          bulk_id: allocTargetBulk ? allocTargetBulk.id : null,
+          lab_id: allocTargetAsset ? allocTargetAsset.lab_id : allocTargetBulk?.lab_id,
+          equipment_id_prefix: allocEquipCode.trim() || undefined,
+          assigned_to_person: allocPerson.trim(),
+          assigned_department: allocDept.trim() || 'AI & Data Science',
+          assigned_location: allocLocation.trim() || 'Lab Workstation',
+          quantity: allocTargetAsset ? 1 : Number(allocQty) || 1,
+          condition: allocCondition,
+          notes: allocNotes.trim() || undefined,
+        }),
+      });
+      setShowAllocModal(false);
+      await loadAllocationsData();
+      await loadInventory();
+      await loadSummary();
+    } catch (err: any) {
+      setAllocError(err.message || 'Failed to allocate equipment');
+    } finally {
+      setAllocSaving(false);
+    }
+  };
+
+  const handleReturnAllocation = async (allocId: number) => {
+    try {
+      await apiRequest(`/inventory/allocations/${allocId}/return`, {
+        method: 'POST',
+        body: JSON.stringify({ condition: 'Working', notes: 'Returned to available stock' }),
+      });
+      await loadAllocationsData();
+      await loadInventory();
+      await loadSummary();
+    } catch (err: any) {
+      alert(err.message || 'Failed to mark allocation as returned');
     }
   };
 
@@ -839,6 +978,19 @@ export const InventoryPage: React.FC = () => {
             >
               Bulk Equipment Stocks ({bulkItems.length})
             </button>
+            <button
+              onClick={() => {
+                setTab('allocations');
+                setPage(1);
+              }}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition duration-150 ${
+                tab === 'allocations'
+                  ? 'bg-[#800B35] text-white shadow-sm'
+                  : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              Usage & Allocations ({allocationsList.filter(a => a.availability_status === 'In Use').length})
+            </button>
           </div>
 
           {/* Laboratory Selector */}
@@ -1068,6 +1220,15 @@ export const InventoryPage: React.FC = () => {
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap">
                           {getStatusBadge(asset.status)}
+                          {(asset.defect_count ?? 0) > 0 && (
+                            <span className={`ml-1.5 inline-block px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                              (asset.defect_count ?? 0) >= 3
+                                ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                                : 'bg-amber-100 text-amber-800 border border-amber-300'
+                            }`}>
+                              Defects: {asset.defect_count}/3
+                            </span>
+                          )}
                         </td>
                         <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
                           <button
@@ -1078,6 +1239,15 @@ export const InventoryPage: React.FC = () => {
                             <History className="h-3.5 w-3.5 inline mr-1 text-slate-500" />
                             History
                           </button>
+                          {canEdit && asset.status !== 'Retired' && (asset.defect_count ?? 0) < 3 && (
+                            <button
+                              onClick={() => handleOpenAllocForAsset(asset)}
+                              className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-[11px] font-semibold transition"
+                              title="Allocate unit to person / workstation"
+                            >
+                              Allocate
+                            </button>
+                          )}
                           <button
                             onClick={() => handlePrintLabel(asset.id)}
                             className="px-2.5 py-1 bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200 rounded-lg text-[11px] font-semibold transition"
@@ -1162,7 +1332,7 @@ export const InventoryPage: React.FC = () => {
               </div>
             </div>
           )
-        ) : (
+        ) : tab === 'bulk' ? (
           /* Bulk Inventory Table */
           bulkItems.length === 0 ? (
             <div className="p-12 text-center text-slate-400 text-xs">
@@ -1177,8 +1347,9 @@ export const InventoryPage: React.FC = () => {
                     <th className="py-3 px-4">Category</th>
                     <th className="py-3 px-4 text-center">Total Qty</th>
                     <th className="py-3 px-4 text-center">Working</th>
+                    <th className="py-3 px-4 text-center">Currently Used</th>
+                    <th className="py-3 px-4 text-center">Remaining</th>
                     <th className="py-3 px-4 text-center">Damaged</th>
-                    <th className="py-3 px-4 text-center">Missing</th>
                     <th className="py-3 px-4 text-center">Under Repair</th>
                     <th className="py-3 px-4 text-center">Min Threshold</th>
                     <th className="py-3 px-4 text-right">Actions</th>
@@ -1187,6 +1358,8 @@ export const InventoryPage: React.FC = () => {
                 <tbody className="divide-y divide-slate-100">
                   {bulkItems.map((item) => {
                     const isLow = item.working_quantity < item.min_threshold;
+                    const usedQty = item.in_use_count ?? 0;
+                    const remQty = item.remaining_available ?? Math.max(0, item.working_quantity - usedQty);
                     return (
                       <tr key={item.id} className="hover:bg-slate-50/70 transition">
                         <td className="py-3 px-4 font-semibold text-slate-800">
@@ -1200,11 +1373,25 @@ export const InventoryPage: React.FC = () => {
                         <td className="py-3 px-4 text-slate-600">{item.category}</td>
                         <td className="py-3 px-4 text-center font-bold text-slate-900">{item.total_quantity}</td>
                         <td className="py-3 px-4 text-center text-emerald-700 font-bold">{item.working_quantity}</td>
+                        <td className="py-3 px-4 text-center text-indigo-700 font-bold">{usedQty}</td>
+                        <td className="py-3 px-4 text-center">
+                          <span className={`px-2 py-0.5 rounded-full font-bold ${remQty > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
+                            {remQty}
+                          </span>
+                        </td>
                         <td className="py-3 px-4 text-center text-rose-600 font-medium">{item.damaged_quantity}</td>
-                        <td className="py-3 px-4 text-center text-slate-500">{item.missing_quantity}</td>
                         <td className="py-3 px-4 text-center text-blue-600">{item.under_repair_quantity}</td>
                         <td className="py-3 px-4 text-center text-slate-400 font-mono">{item.min_threshold}</td>
                         <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+                          {canEdit && remQty > 0 && (
+                            <button
+                              onClick={() => handleOpenAllocForBulk(item)}
+                              className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-[11px] font-semibold transition"
+                              title="Allocate unit or view individual unit records"
+                            >
+                              Allocate ({remQty})
+                            </button>
+                          )}
                           <button
                             onClick={() => handlePrintBulkLabel(item.id)}
                             className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-medium transition"
@@ -1260,6 +1447,135 @@ export const InventoryPage: React.FC = () => {
               </table>
             </div>
           )
+        ) : (
+          /* Equipment Usage & Individual Allocation Records Tab */
+          <div className="space-y-5">
+            {usageSummary.length > 0 && (
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2.5">
+                  Equipment Usage & Remaining Available Stock Summary
+                </h4>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {usageSummary.map((u, idx) => (
+                    <div key={idx} className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
+                      <div className="flex justify-between items-start gap-2">
+                        <div>
+                          <div className="font-bold text-slate-900 text-xs">{u.equipment_name}</div>
+                          <div className="text-[10px] text-slate-500">{u.category} • {u.lab_name} ({u.item_type})</div>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${u.remaining_available > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
+                          {u.remaining_available} Available
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 text-center text-[11px] pt-1 border-t border-slate-200">
+                        <div>
+                          <div className="text-slate-500 text-[10px]">Total</div>
+                          <div className="font-bold text-slate-900">{u.total_quantity}</div>
+                        </div>
+                        <div>
+                          <div className="text-slate-500 text-[10px]">Used</div>
+                          <div className="font-bold text-indigo-700">{u.currently_used}</div>
+                        </div>
+                        <div>
+                          <div className="text-slate-500 text-[10px]">Remaining</div>
+                          <div className="font-bold text-emerald-700">{u.remaining_available}</div>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap justify-between items-center gap-2 pt-2 border-t border-slate-200">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                Individual Allocated Unit Records ({allocationsList.length})
+              </h4>
+              <select
+                value={allocFilterStatus}
+                onChange={(e) => {
+                  setAllocFilterStatus(e.target.value);
+                  setTimeout(() => loadAllocationsData(), 0);
+                }}
+                className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs"
+              >
+                <option value="">All Statuses (Active + Returned)</option>
+                <option value="In Use">Currently In Use</option>
+                <option value="Returned">Returned</option>
+              </select>
+            </div>
+
+            {allocationsList.length === 0 ? (
+              <div className="p-10 text-center text-slate-400 text-xs">
+                No individual unit allocation records found. Click &quot;Allocate&quot; on any asset or bulk stock item to assign units.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-100/95 text-slate-800 font-bold border-b-2 border-slate-300 text-xs">
+                      <th className="py-2.5 px-3">Equipment ID</th>
+                      <th className="py-2.5 px-3">Equipment Name</th>
+                      <th className="py-2.5 px-3">Assigned Person / Dept</th>
+                      <th className="py-2.5 px-3">Lab & Location</th>
+                      <th className="py-2.5 px-3">Allocated Date</th>
+                      <th className="py-2.5 px-3">Condition</th>
+                      <th className="py-2.5 px-3">Availability</th>
+                      <th className="py-2.5 px-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {allocationsList.map((al) => (
+                      <tr key={al.id} className="hover:bg-slate-50/70 transition">
+                        <td className="py-2.5 px-3 font-mono font-bold text-navy-900">{al.equipment_id_code}</td>
+                        <td className="py-2.5 px-3 font-semibold text-slate-800">
+                          {al.equipment_name} {al.quantity > 1 ? `(x${al.quantity})` : ''}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="font-medium text-slate-800">{al.assigned_to_person}</div>
+                          <div className="text-[10px] text-slate-500">{al.assigned_department || 'Department'}</div>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="text-slate-800">{al.lab_name || `Lab ${al.lab_id}`}</div>
+                          <div className="text-[10px] text-slate-500">{al.assigned_location || 'Station'}</div>
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-600">
+                          <div>{new Date(al.allocated_date).toLocaleDateString()}</div>
+                          {al.returned_date && (
+                            <div className="text-[10px] text-emerald-700">
+                              Returned: {new Date(al.returned_date).toLocaleDateString()}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-700">{al.condition}</td>
+                        <td className="py-2.5 px-3">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            al.availability_status === 'In Use'
+                              ? 'bg-indigo-100 text-indigo-800'
+                              : 'bg-emerald-100 text-emerald-800'
+                          }`}>
+                            {al.availability_status}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          {canEdit && al.availability_status === 'In Use' ? (
+                            <button
+                              onClick={() => handleReturnAllocation(al.id)}
+                              className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-[11px] font-semibold transition"
+                            >
+                              Return Item
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">Closed</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         )}
       </div>
 
@@ -1526,6 +1842,46 @@ export const InventoryPage: React.FC = () => {
                   </div>
                 </div>
               )}
+
+              {/* Chronological Defect History & 3-Strike E-Waste Monitor */}
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+                <div className="flex justify-between items-center">
+                  <span className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
+                    <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+                    <span>Individual Defect History & E-Waste Counter</span>
+                  </span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    (selectedAssetDetail.defect_count ?? 0) >= 3
+                      ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}>
+                    Defects Recorded: {selectedAssetDetail.defect_count ?? 0} / 3 {(selectedAssetDetail.defect_count ?? 0) >= 3 ? '(Auto E-Waste Classified)' : ''}
+                  </span>
+                </div>
+                {selectedAssetDetail.defect_history && selectedAssetDetail.defect_history.length > 0 ? (
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                    {selectedAssetDetail.defect_history.map((dh: any) => (
+                      <div key={dh.fault_id} className="bg-white p-2 rounded-lg border border-slate-200 text-[11px] flex justify-between items-start gap-2">
+                        <div>
+                          <div className="font-bold text-navy-900">
+                            Defect #{dh.defect_occurrence_number}: {dh.report_number} — {dh.title}
+                          </div>
+                          <div className="text-slate-600">
+                            Warranty: {dh.auto_warranty_status || 'N/A'} • Repair Status: {dh.status}
+                            {dh.repair_work_performed ? ` • Work: ${dh.repair_work_performed}` : ''}
+                            {dh.repair_cost ? ` (₹${dh.repair_cost})` : ''}
+                          </div>
+                        </div>
+                        <span className="text-[10px] text-slate-500 whitespace-nowrap">
+                          {dh.reported_at ? new Date(dh.reported_at).toLocaleDateString() : ''}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-slate-400 italic">No previous defect incidents recorded on this equipment ID.</div>
+                )}
+              </div>
 
               {/* Chronological Event History */}
               <div className="space-y-2 pt-2">
@@ -2660,6 +3016,123 @@ export const InventoryPage: React.FC = () => {
                 Close (Esc)
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Allocate Equipment Unit Modal */}
+      {showAllocModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
+            <div className="bg-navy-900 text-white p-4 flex justify-between items-center">
+              <div>
+                <span className="text-[10px] font-bold text-cyan-400 uppercase tracking-wider block">
+                  Equipment Usage & Individual Allocation
+                </span>
+                <h3 className="font-bold text-sm">
+                  {allocTargetBulk ? `${allocTargetBulk.name} (${allocTargetBulk.remaining_available ?? allocTargetBulk.working_quantity} remaining)` : allocTargetAsset?.name}
+                </h3>
+              </div>
+              <button onClick={() => setShowAllocModal(false)} className="text-slate-400 hover:text-white">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateAllocation} className="p-5 space-y-3 text-xs">
+              {allocError && (
+                <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg">{allocError}</div>
+              )}
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Individual Equipment / Unit ID Code</label>
+                <input
+                  type="text"
+                  value={allocEquipCode}
+                  onChange={(e) => setAllocEquipCode(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
+                  placeholder="e.g. KB-UNIT-06"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Assigned Person / Terminal *</label>
+                <input
+                  type="text"
+                  required
+                  value={allocPerson}
+                  onChange={(e) => setAllocPerson(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  placeholder="e.g. Student Terminal 06 / Mr. Ramesh"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Department</label>
+                  <input
+                    type="text"
+                    value={allocDept}
+                    onChange={(e) => setAllocDept(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Location / Bench</label>
+                  <input
+                    type="text"
+                    value={allocLocation}
+                    onChange={(e) => setAllocLocation(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  />
+                </div>
+              </div>
+              {allocTargetBulk && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Quantity (Max {allocTargetBulk.remaining_available ?? allocTargetBulk.working_quantity})</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={allocTargetBulk.remaining_available ?? allocTargetBulk.working_quantity}
+                      value={allocQty}
+                      onChange={(e) => setAllocQty(Number(e.target.value))}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Condition</label>
+                    <input
+                      type="text"
+                      value={allocCondition}
+                      onChange={(e) => setAllocCondition(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                    />
+                  </div>
+                </div>
+              )}
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Allocation Notes</label>
+                <input
+                  type="text"
+                  value={allocNotes}
+                  onChange={(e) => setAllocNotes(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  placeholder="Optional handover remarks"
+                />
+              </div>
+              <div className="flex justify-end space-x-2 pt-2 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setShowAllocModal(false)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-medium"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={allocSaving}
+                  className="px-4 py-2 bg-navy-900 hover:bg-navy-800 text-white rounded-xl font-semibold"
+                >
+                  {allocSaving ? 'Allocating...' : 'Confirm Allocation'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

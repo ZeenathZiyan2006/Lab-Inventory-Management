@@ -14,13 +14,15 @@ from app.core.database import get_db
 from app.core.permissions import get_current_user, require_roles, verify_lab_access
 from app.models.models import (
     Asset, BulkInventory, InventoryHistory, Laboratory, User, UserRole, AssetStatus,
-    FaultReport, FaultStatus, TransferRequest, RepairJob, EquipmentDocument, EquipmentMovement
+    FaultReport, FaultStatus, TransferRequest, RepairJob, EquipmentDocument, EquipmentMovement,
+    EquipmentAllocationRecord, EWasteItem,
 )
 from app.schemas.schemas import (
     AssetCreate, AssetUpdate, AssetStatusUpdate, AssetResponse, AssetDetailResponse,
     PaginatedAssetResponse, InventorySummaryResponse,
     BulkInventoryCreate, BulkInventoryUpdate, BulkInventoryAdjust, BulkInventoryResponse,
-    InventoryHistoryResponse, EquipmentDocumentResponse
+    InventoryHistoryResponse, EquipmentDocumentResponse,
+    EquipmentAllocationCreate, EquipmentAllocationReturn,
 )
 from app.services.qr_service import generate_qr_base64
 from app.services.audit_service import log_audit
@@ -38,6 +40,29 @@ VALID_TRANSITIONS = {
     AssetStatus.REPLACEMENT_REQUESTED: [AssetStatus.WORKING, AssetStatus.RETIRED],
     AssetStatus.RETIRED: [] # Immutable by default
 }
+
+def _allocation_to_dict(al: EquipmentAllocationRecord) -> dict:
+    return {
+        "id": al.id,
+        "allocation_code": al.allocation_code,
+        "equipment_id_code": al.equipment_id_code,
+        "equipment_name": al.equipment_name,
+        "bulk_id": al.bulk_id,
+        "asset_id": al.asset_id,
+        "lab_id": al.lab_id,
+        "lab_name": al.laboratory.name if al.laboratory else (f"Lab {al.lab_id}" if al.lab_id else "Store Pool"),
+        "assigned_to_person": al.assigned_to_person,
+        "assigned_department": al.assigned_department,
+        "assigned_location": al.assigned_location,
+        "allocated_date": al.allocated_date.isoformat() if al.allocated_date else None,
+        "returned_date": al.returned_date.isoformat() if al.returned_date else None,
+        "condition": al.condition,
+        "availability_status": al.availability_status,
+        "notes": al.notes,
+        "allocated_by_name": al.allocated_by.full_name if al.allocated_by else "Staff",
+        "returned_by_name": al.returned_by.full_name if al.returned_by else None,
+    }
+
 
 def _compute_coverage(available: Optional[bool], end_date: Optional[datetime], label: str) -> dict:
     if available is False:
@@ -133,9 +158,17 @@ def _asset_to_response_dict(asset: Asset) -> dict:
         "guarantee_status": g_cov["status"],
         "remaining_guarantee_days": g_cov["days"],
         "guarantee_expiring_soon": g_cov["expiring_soon"],
+        "defect_count": asset.defect_count if asset.defect_count is not None else 0,
     }
 
-def _bulk_to_response_dict(b: BulkInventory) -> dict:
+def _bulk_to_response_dict(b: BulkInventory, db: Optional[Session] = None) -> dict:
+    in_use = 0
+    if db is not None:
+        in_use = db.query(EquipmentAllocationRecord).filter(
+            EquipmentAllocationRecord.bulk_id == b.id,
+            EquipmentAllocationRecord.availability_status == "In Use"
+        ).count()
+    remaining = max(0, (b.working_quantity or 0) - in_use)
     return {
         "id": b.id,
         "name": b.name,
@@ -149,7 +182,9 @@ def _bulk_to_response_dict(b: BulkInventory) -> dict:
         "missing_quantity": b.missing_quantity,
         "under_repair_quantity": b.under_repair_quantity,
         "min_threshold": b.min_threshold,
-        "is_low_stock": b.working_quantity < b.min_threshold,
+        "in_use_count": in_use,
+        "remaining_available": remaining,
+        "is_low_stock": remaining < b.min_threshold,
         "qr_code": b.qr_code,
         "created_at": b.created_at,
         "updated_at": b.updated_at
@@ -398,6 +433,24 @@ def get_asset_details(
             "created_at": active_fault.created_at.isoformat() if active_fault.created_at else None,
         }
 
+    all_asset_faults = db.query(FaultReport).filter(FaultReport.asset_id == asset.id).order_by(desc(FaultReport.created_at)).all()
+    defect_history = [{
+        "id": f.id,
+        "report_number": f.report_number,
+        "defect_occurrence_number": f.defect_occurrence_number,
+        "title": f.title,
+        "fault_category": f.fault_category,
+        "status": f.status.value if hasattr(f.status, "value") else str(f.status),
+        "auto_warranty_status": f.auto_warranty_status,
+        "repair_cost": (f.repair_job.repair_cost if f.repair_job else f.estimated_repair_cost) or 0.0,
+        "diagnosis": f.repair_job.diagnosis if f.repair_job else None,
+        "work_performed": f.repair_job.work_performed if f.repair_job else None,
+        "reported_at": f.created_at.isoformat() if f.created_at else None,
+    } for f in all_asset_faults]
+
+    asset_allocs = db.query(EquipmentAllocationRecord).filter(EquipmentAllocationRecord.asset_id == asset.id).order_by(desc(EquipmentAllocationRecord.allocated_date)).all()
+    alloc_list = [_allocation_to_dict(al) for al in asset_allocs]
+
     base_dict = _asset_to_response_dict(asset)
     base_dict.update({
         "laboratory_name": asset.laboratory.name if asset.laboratory else f"Lab {asset.lab_id}",
@@ -407,6 +460,8 @@ def get_asset_details(
         "documents": doc_list,
         "movements": movement_list,
         "previous_repair_expenses": round(float(previous_repairs), 2),
+        "defect_history": defect_history,
+        "allocations": alloc_list,
     })
     return base_dict
 
@@ -697,13 +752,13 @@ def get_bulk_inventory(
         query = query.filter(BulkInventory.lab_id.in_(assigned_ids))
 
     items = query.all()
-    return [_bulk_to_response_dict(b) for b in items]
+    return [_bulk_to_response_dict(b, db) for b in items]
 
 @router.post("/bulk", response_model=BulkInventoryResponse)
 def create_bulk_inventory(
     payload: BulkInventoryCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.ADMIN]))
+    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.SERVER, UserRole.ADMIN]))
 ):
     if not verify_lab_access(current_user, payload.lab_id, db):
         raise HTTPException(status_code=403, detail="Not authorized for this laboratory")
@@ -742,7 +797,7 @@ def create_bulk_inventory(
     db.commit()
 
     log_audit(db, "CREATE_BULK", "BulkInventory", str(new_bulk.id), current_user, f"Created bulk {new_bulk.name} (Total: {new_bulk.total_quantity})")
-    return _bulk_to_response_dict(new_bulk)
+    return _bulk_to_response_dict(new_bulk, db)
 
 @router.put("/bulk/{bulk_id}", response_model=BulkInventoryResponse)
 def update_bulk_inventory(
@@ -771,7 +826,7 @@ def update_bulk_inventory(
     db.commit()
     db.refresh(item)
     log_audit(db, "UPDATE_BULK", "BulkInventory", str(item.id), current_user, f"Updated bulk item {item.name}")
-    return _bulk_to_response_dict(item)
+    return _bulk_to_response_dict(item, db)
 
 
 @router.put("/bulk/{bulk_id}/adjust", response_model=BulkInventoryResponse)
@@ -824,7 +879,7 @@ def adjust_bulk_inventory(
         )
 
     log_audit(db, "ADJUST_BULK", "BulkInventory", str(item.id), current_user, f"Adjusted {item.name}. Reason: {payload.reason}")
-    return _bulk_to_response_dict(item)
+    return _bulk_to_response_dict(item, db)
 
 @router.get("/history/{asset_id}", response_model=List[InventoryHistoryResponse])
 def get_asset_history(asset_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
@@ -1000,3 +1055,290 @@ def export_inventory_csv(
         media_type="text/csv",
         headers={"Content-Disposition": f"attachment; filename={filename}"}
     )
+
+
+# ==============================================================================
+# FEATURE 1: INDIVIDUAL EQUIPMENT USAGE, ALLOCATION & REMAINING STOCK TRACKING
+# ==============================================================================
+@router.get("/allocations")
+def list_equipment_allocations(
+    bulk_id: Optional[int] = Query(None),
+    asset_id: Optional[int] = Query(None),
+    availability_status: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role == UserRole.EXTERNAL_HOD:
+        raise HTTPException(status_code=403, detail="External HOD access is restricted to External Lab Exchange")
+    query = db.query(EquipmentAllocationRecord)
+    if bulk_id:
+        query = query.filter(EquipmentAllocationRecord.bulk_id == bulk_id)
+    if asset_id:
+        query = query.filter(EquipmentAllocationRecord.asset_id == asset_id)
+    if availability_status:
+        query = query.filter(EquipmentAllocationRecord.availability_status == availability_status)
+    rows = query.order_by(desc(EquipmentAllocationRecord.allocated_date)).all()
+    if search and search.strip():
+        q = search.strip().lower()
+        rows = [
+            r for r in rows
+            if q in (r.equipment_id_code or "").lower()
+            or q in (r.equipment_name or "").lower()
+            or q in (r.assigned_to_person or "").lower()
+            or q in (r.assigned_location or "").lower()
+            or q in (r.assigned_department or "").lower()
+        ]
+    return [_allocation_to_dict(r) for r in rows]
+
+
+@router.get("/usage-summary")
+def get_equipment_usage_summary(
+    lab_id: Optional[int] = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Returns pooled bulk usage breakdown (Total / Used / Remaining) + individual allocation records."""
+    if current_user.role == UserRole.EXTERNAL_HOD:
+        raise HTTPException(status_code=403, detail="External HOD access is restricted to External Lab Exchange")
+
+    bulk_query = db.query(BulkInventory)
+    if lab_id:
+        if not verify_lab_access(current_user, lab_id, db):
+            raise HTTPException(status_code=403, detail="Not authorized for this laboratory")
+        bulk_query = bulk_query.filter(BulkInventory.lab_id == lab_id)
+    elif current_user.role == UserRole.LAB_INSTRUCTOR:
+        assigned_ids = [l.id for l in current_user.assigned_labs]
+        bulk_query = bulk_query.filter(BulkInventory.lab_id.in_(assigned_ids))
+
+    bulk_items = bulk_query.order_by(BulkInventory.id.asc()).all()
+    pools = []
+    for b in bulk_items:
+        active_recs = db.query(EquipmentAllocationRecord).filter(
+            EquipmentAllocationRecord.bulk_id == b.id,
+            EquipmentAllocationRecord.availability_status == "In Use"
+        ).order_by(EquipmentAllocationRecord.id.asc()).all()
+        used_qty = len(active_recs)
+        remaining_qty = max(0, (b.working_quantity or 0) - used_qty)
+        pools.append({
+            "bulk_id": b.id,
+            "name": b.name,
+            "category": b.category,
+            "lab_id": b.lab_id,
+            "lab_name": b.laboratory.name if b.laboratory else f"Lab {b.lab_id}",
+            "total_quantity": b.total_quantity,
+            "working_quantity": b.working_quantity,
+            "used_quantity": used_qty,
+            "remaining_available": remaining_qty,
+            "damaged_quantity": b.damaged_quantity,
+            "under_repair_quantity": b.under_repair_quantity,
+            "active_allocations": [_allocation_to_dict(r) for r in active_recs],
+        })
+
+    all_allocs = db.query(EquipmentAllocationRecord).order_by(desc(EquipmentAllocationRecord.allocated_date)).limit(200).all()
+    return {
+        "pools": pools,
+        "allocations": [_allocation_to_dict(a) for a in all_allocs],
+        "active_in_use_total": sum(p["used_quantity"] for p in pools),
+        "remaining_available_total": sum(p["remaining_available"] for p in pools),
+    }
+
+
+@router.post("/allocations")
+def allocate_equipment_units(
+    payload: EquipmentAllocationCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles([UserRole.SERVER, UserRole.LAB_INSTRUCTOR, UserRole.ADMIN])),
+):
+    if not payload.bulk_id and not payload.asset_id:
+        raise HTTPException(status_code=400, detail="Specify either bulk_id or asset_id to allocate.")
+
+    created_records = []
+    if payload.bulk_id:
+        bulk = db.query(BulkInventory).filter(BulkInventory.id == payload.bulk_id).first()
+        if not bulk:
+            raise HTTPException(status_code=404, detail="Equipment pool item not found")
+        if not verify_lab_access(current_user, bulk.lab_id, db):
+            raise HTTPException(status_code=403, detail="Not authorized for this laboratory")
+
+        active_used = db.query(EquipmentAllocationRecord).filter(
+            EquipmentAllocationRecord.bulk_id == bulk.id,
+            EquipmentAllocationRecord.availability_status == "In Use"
+        ).count()
+        remaining = max(0, (bulk.working_quantity or 0) - active_used)
+        if payload.quantity > remaining:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Cannot allocate {payload.quantity} unit(s) of {bulk.name}. Only {remaining} available remaining (Total Working: {bulk.working_quantity}, Currently Used: {active_used})."
+            )
+
+        existing_total = db.query(EquipmentAllocationRecord).filter(EquipmentAllocationRecord.bulk_id == bulk.id).count()
+        prefix = (payload.equipment_id_prefix or "".join(ch for ch in bulk.name.upper() if ch.isalnum())[:4] or "EQP")
+        for idx in range(payload.quantity):
+            seq = existing_total + idx + 1
+            eq_code = f"{prefix}-L{bulk.lab_id}-{seq:03d}"
+            rec = EquipmentAllocationRecord(
+                allocation_code=f"ALLOC-{datetime.utcnow().strftime('%Y%m%d')}-{uuid.uuid4().hex[:5].upper()}",
+                equipment_id_code=eq_code,
+                equipment_name=bulk.name,
+                bulk_id=bulk.id,
+                lab_id=payload.lab_id or bulk.lab_id,
+                assigned_to_person=payload.assigned_to_person.strip(),
+                assigned_department=(payload.assigned_department or "AI & DS").strip(),
+                assigned_location=payload.assigned_location.strip(),
+                allocated_date=datetime.utcnow(),
+                condition=payload.condition or "Working",
+                availability_status="In Use",
+                notes=payload.notes.strip() if payload.notes else None,
+                allocated_by_id=current_user.id,
+            )
+            db.add(rec)
+            db.flush()
+            created_records.append(rec)
+
+        db.add(InventoryHistory(
+            bulk_id=bulk.id,
+            user_id=current_user.id,
+            action="Allocated",
+            quantity_changed=payload.quantity,
+            reason=f"Allocated {payload.quantity} unit(s) of {bulk.name} to {payload.assigned_to_person.strip()} ({payload.assigned_location.strip()})",
+        ))
+        db.commit()
+        for r in created_records:
+            db.refresh(r)
+        log_audit(db, "ALLOCATE_EQUIPMENT", "BulkInventory", str(bulk.id), current_user, f"Allocated {payload.quantity}x {bulk.name} to {payload.assigned_to_person}")
+        return {
+            "allocated_count": len(created_records),
+            "remaining_available": remaining - payload.quantity,
+            "used_quantity": active_used + payload.quantity,
+            "records": [_allocation_to_dict(r) for r in created_records],
+        }
+
+    # Serialized Asset allocation (check defect/E-Waste & active lock)
+    asset = db.query(Asset).filter(Asset.id == payload.asset_id).first()
+    if not asset:
+        raise HTTPException(status_code=404, detail="Equipment asset not found")
+    if not verify_lab_access(current_user, asset.lab_id, db):
+        raise HTTPException(status_code=403, detail="Not authorized for this laboratory")
+
+    is_ewaste = (
+        asset.status == AssetStatus.RETIRED
+        or not asset.is_active
+        or (asset.condition or "").strip().lower() in ("e-waste", "condemned")
+        or (asset.defect_count or 0) >= 3
+        or db.query(EWasteItem).filter(EWasteItem.asset_id == asset.id, EWasteItem.status != "Rejected").first() is not None
+    )
+    if is_ewaste:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Allocation blocked: Equipment {asset.asset_id} is classified as E-Waste (Defects: {asset.defect_count or 0}) and cannot be allocated for normal use."
+        )
+    if asset.status in [AssetStatus.FAULT_REPORTED, AssetStatus.DAMAGED, AssetStatus.UNDER_REPAIR, AssetStatus.MISSING]:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Allocation blocked: Equipment {asset.asset_id} is currently in '{asset.status.value}' status."
+        )
+    already_in_use = db.query(EquipmentAllocationRecord).filter(
+        EquipmentAllocationRecord.asset_id == asset.id,
+        EquipmentAllocationRecord.availability_status == "In Use"
+    ).first()
+    if already_in_use:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Equipment {asset.asset_id} is already allocated to {already_in_use.assigned_to_person} ({already_in_use.assigned_location})."
+        )
+
+    rec = EquipmentAllocationRecord(
+        allocation_code=f"ALLOC-{datetime.utcnow().strftime('%Y%m%d')}-{uuid.uuid4().hex[:5].upper()}",
+        equipment_id_code=asset.asset_id,
+        equipment_name=asset.name,
+        asset_id=asset.id,
+        lab_id=payload.lab_id or asset.lab_id,
+        assigned_to_person=payload.assigned_to_person.strip(),
+        assigned_department=(payload.assigned_department or "AI & DS").strip(),
+        assigned_location=payload.assigned_location.strip(),
+        allocated_date=datetime.utcnow(),
+        condition=payload.condition or asset.condition or "Working",
+        availability_status="In Use",
+        notes=payload.notes.strip() if payload.notes else None,
+        allocated_by_id=current_user.id,
+    )
+    db.add(rec)
+    asset.location_status = "In Use"
+    asset.current_custodian = payload.assigned_to_person.strip()
+    asset.last_movement_at = datetime.utcnow()
+    db.add(InventoryHistory(
+        asset_id=asset.id,
+        user_id=current_user.id,
+        action="Allocated",
+        previous_status=asset.location_status,
+        new_status="In Use",
+        reason=f"Allocated {asset.asset_id} to {payload.assigned_to_person.strip()} at {payload.assigned_location.strip()}",
+    ))
+    db.commit()
+    db.refresh(rec)
+    log_audit(db, "ALLOCATE_ASSET", "Asset", str(asset.id), current_user, f"Allocated {asset.asset_id} to {payload.assigned_to_person}")
+    return {"allocated_count": 1, "records": [_allocation_to_dict(rec)]}
+
+
+@router.post("/allocations/{allocation_id}/return")
+def return_allocated_equipment(
+    allocation_id: int,
+    payload: EquipmentAllocationReturn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles([UserRole.SERVER, UserRole.LAB_INSTRUCTOR, UserRole.ADMIN])),
+):
+    rec = db.query(EquipmentAllocationRecord).filter(EquipmentAllocationRecord.id == allocation_id).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Allocation record not found")
+    if rec.availability_status != "In Use":
+        raise HTTPException(status_code=400, detail=f"Equipment {rec.equipment_id_code} is already marked '{rec.availability_status}'")
+
+    rec.availability_status = "Returned"
+    rec.returned_date = datetime.utcnow()
+    rec.condition = (payload.condition or "Working").strip()
+    rec.returned_by_id = current_user.id
+    if payload.notes:
+        rec.notes = f"{rec.notes + ' | ' if rec.notes else ''}Return: {payload.notes.strip()}"
+
+    if rec.asset_id and rec.asset:
+        rec.asset.location_status = "Available in Store"
+        rec.asset.current_custodian = "Central Store"
+        rec.asset.condition = rec.condition
+        rec.asset.last_movement_at = datetime.utcnow()
+        db.add(InventoryHistory(
+            asset_id=rec.asset.id,
+            user_id=current_user.id,
+            action="Returned",
+            previous_status="In Use",
+            new_status="Available in Store",
+            reason=f"Returned {rec.equipment_id_code} ({rec.condition}) by {rec.assigned_to_person}",
+        ))
+    elif rec.bulk_id:
+        db.add(InventoryHistory(
+            bulk_id=rec.bulk_id,
+            user_id=current_user.id,
+            action="Returned",
+            quantity_changed=1,
+            reason=f"Returned unit {rec.equipment_id_code} ({rec.equipment_name}) from {rec.assigned_to_person}. Condition: {rec.condition}",
+        ))
+
+    db.commit()
+    db.refresh(rec)
+
+    remaining_after = None
+    used_after = None
+    if rec.bulk_id and rec.bulk_item:
+        used_after = db.query(EquipmentAllocationRecord).filter(
+            EquipmentAllocationRecord.bulk_id == rec.bulk_id,
+            EquipmentAllocationRecord.availability_status == "In Use"
+        ).count()
+        remaining_after = max(0, (rec.bulk_item.working_quantity or 0) - used_after)
+
+    log_audit(db, "RETURN_ALLOCATED_EQUIPMENT", "EquipmentAllocationRecord", str(rec.id), current_user, f"Returned {rec.equipment_id_code}")
+    return {
+        "message": f"Equipment {rec.equipment_id_code} returned cleanly.",
+        "record": _allocation_to_dict(rec),
+        "used_quantity": used_after,
+        "remaining_available": remaining_after,
+    }

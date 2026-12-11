@@ -38,6 +38,7 @@ COLUMN_MIGRATIONS = {
         ("guarantee_start_date", "DATETIME"),
         ("guarantee_end_date", "DATETIME"),
         ("guarantee_duration", "VARCHAR(80)"),
+        ("defect_count", "INTEGER DEFAULT 0"),
     ],
     "ewaste_records": [
         ("recommended_by_id", "INTEGER"),
@@ -68,6 +69,10 @@ COLUMN_MIGRATIONS = {
         ("repair_workflow_stage", "VARCHAR(80)"),
         ("repair_warranty_info", "VARCHAR(150)"),
         ("service_report_url", "VARCHAR(255)"),
+        ("defect_occurrence_number", "INTEGER"),
+        ("auto_warranty_status", "VARCHAR(80)"),
+        ("supplier_email_draft", "TEXT"),
+        ("auto_ewaste_triggered", "BOOLEAN DEFAULT 0"),
     ],
     "purchase_requests": [
         ("funding_proposal_id", "INTEGER"),
@@ -81,6 +86,10 @@ COLUMN_MIGRATIONS = {
         ("installation_status", "VARCHAR(80)"),
         ("warranty_duration", "VARCHAR(80)"),
         ("guarantee_duration", "VARCHAR(80)"),
+        ("specifications", "TEXT"),
+        ("is_high_value", "BOOLEAN DEFAULT 0"),
+        ("purchase_report_snapshot", "TEXT"),
+        ("invoice_number", "VARCHAR(100)"),
     ],
     "lab_exchange_requests": [
         ("origin_scope", "VARCHAR(80)"),

@@ -293,10 +293,10 @@ def request_transfer(
         if not asset or not asset.is_active:
             raise HTTPException(status_code=400, detail="Asset not found or inactive in source laboratory")
 
-        if asset.status in [AssetStatus.RETIRED, AssetStatus.MISSING, AssetStatus.DAMAGED]:
+        if asset.status in [AssetStatus.RETIRED, AssetStatus.MISSING, AssetStatus.DAMAGED] or (asset.condition or "").strip().lower() in ("e-waste", "condemned") or (asset.defect_count or 0) >= 3:
             raise HTTPException(
                 status_code=400,
-                detail=f"Cannot transfer equipment in '{asset.status.value}' state. Resolve asset condition first."
+                detail=f"Cannot transfer equipment in '{asset.condition or asset.status.value}' state (or E-Waste classified)."
             )
 
         # Check for open fault reports
