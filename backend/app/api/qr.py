@@ -3,13 +3,15 @@ from sqlalchemy.orm import Session
 from typing import Optional, Tuple
 import os
 import socket
+from datetime import datetime
 from urllib.parse import urlparse, parse_qs
 from app.core.database import get_db
 from app.core.permissions import get_current_user, get_optional_current_user, verify_lab_access
-from app.models.models import Asset, Laboratory, BulkInventory, InventoryHistory, User, UserRole
-from app.schemas.schemas import QRLookupRequest
+from app.models.models import Asset, AssetStatus, Laboratory, BulkInventory, InventoryHistory, User, UserRole
+from app.schemas.schemas import QRLookupRequest, QRQuickStatusUpdate
 from app.services.qr_service import generate_qr_base64, generate_qr_svg, generate_qr_png_bytes
 from app.services.audit_service import log_audit
+from app.services.notification_service import create_notification
 
 router = APIRouter(prefix="/qr", tags=["QR Code System"])
 
@@ -393,3 +395,84 @@ def get_lab_printable_label(
         "qr_image_base64": qr_image,
         "instructors": [u.full_name for u in lab.assigned_users if u.is_active]
     }
+
+
+@router.post("/update-status")
+def qr_quick_update_status(
+    payload: QRQuickStatusUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Point 6: Allows authenticated, permission-verified users to update condition directly after scanning an asset QR code.
+    """
+    if current_user.role not in [UserRole.LAB_INSTRUCTOR, UserRole.SERVER, UserRole.TECHNICIAN, UserRole.ADMIN]:
+        raise HTTPException(status_code=403, detail="Only authorized Lab Instructors, Technicians, Server, or Admins can update equipment condition via QR.")
+
+    clean_token, stripped_token = extract_clean_token(payload.identifier)
+    asset = db.query(Asset).filter(
+        (Asset.qr_code == clean_token) | (Asset.asset_id == clean_token) | (Asset.serial_number == clean_token)
+        | (Asset.qr_code == stripped_token) | (Asset.asset_id == stripped_token)
+    ).first()
+    if not asset:
+        raise HTTPException(status_code=404, detail=f"Asset not found for QR tag '{payload.identifier}'")
+
+    if not verify_lab_access(current_user, asset.lab_id, db):
+        raise HTTPException(status_code=403, detail="Not authorized for this asset's laboratory")
+
+    cond = payload.condition.strip()
+    valid_map = {
+        "working": AssetStatus.WORKING,
+        "damaged": AssetStatus.DAMAGED,
+        "under repair": AssetStatus.UNDER_REPAIR,
+        "needs maintenance": AssetStatus.FAULT_REPORTED,
+    }
+    if cond.lower() not in valid_map:
+        raise HTTPException(status_code=400, detail="Allowed statuses: Working, Damaged, Under Repair, Needs Maintenance")
+
+    prev_cond = asset.condition or asset.status.value
+    asset.condition = cond
+    asset.status = valid_map[cond.lower()]
+    asset.updated_at = datetime.utcnow()
+
+    hist_reason = f"QR Scan status update -> {cond}" + (f": {payload.notes.strip()}" if payload.notes else "")
+    db.add(InventoryHistory(
+        asset_id=asset.id,
+        user_id=current_user.id,
+        action="QR Condition Update",
+        previous_status=prev_cond,
+        new_status=cond,
+        reason=hist_reason,
+    ))
+    db.commit()
+    db.refresh(asset)
+
+    lab_name = asset.laboratory.name if asset.laboratory else f"Lab {asset.lab_id}"
+    dept_name = asset.department.name if asset.department else "AI & Data Science"
+    client_ip = request.client.host if request.client else "unknown"
+    log_audit(
+        db,
+        "QR_CONDITION_UPDATE",
+        "Asset",
+        str(asset.id),
+        current_user,
+        details=f"QR scan updated {asset.asset_id} from '{prev_cond}' to '{cond}'. {payload.notes or ''}",
+        ip_address=client_ip,
+        asset_code=asset.asset_id,
+        lab_name=lab_name,
+        department_name=dept_name,
+    )
+
+    if cond.lower() in ("damaged", "under repair", "needs maintenance"):
+        for r in [UserRole.ADMIN, UserRole.SERVER]:
+            create_notification(
+                db,
+                title=f"QR Condition Alert: {asset.asset_id} marked {cond}",
+                message=f"{current_user.full_name} scanned {asset.name} ({asset.asset_id}) in {lab_name} and updated status to '{cond}'. {payload.notes or ''}",
+                role=r,
+                link="/inventory",
+                send_email=True,
+            )
+
+    return _resolve_asset_data(asset, current_user, db)

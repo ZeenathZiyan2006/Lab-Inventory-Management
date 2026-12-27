@@ -23,6 +23,7 @@ interface Stats {
 
 export const ReportsPage: React.FC = () => {
   const [stats, setStats] = useState<Stats | null>(null);
+  const [aiReport, setAiReport] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -31,8 +32,12 @@ export const ReportsPage: React.FC = () => {
 
   const loadData = async () => {
     try {
-      const data = await apiRequest<Stats>('/reports/dashboard-stats');
+      const [data, aiRep] = await Promise.all([
+        apiRequest<Stats>('/reports/dashboard-stats'),
+        apiRequest<any>('/ai/inventory-report').catch(() => null),
+      ]);
       setStats(data);
+      setAiReport(aiRep);
     } catch (err) {
       console.error(err);
     } finally {
@@ -130,6 +135,93 @@ export const ReportsPage: React.FC = () => {
         </div>
 
       </div>
+
+      {/* AI Plain-English Executive Inventory Report (Point 7) */}
+      {aiReport && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+          <div className="flex flex-wrap justify-between items-center gap-2">
+            <div>
+              <h3 className="font-bold text-sm text-navy-900">
+                AI Plain-English Institutional Inventory Report
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Generated automatically across Laboratories, Classrooms, Departments &amp; Categories ({new Date(aiReport.generated_at).toLocaleString()})
+              </p>
+            </div>
+            <button
+              onClick={() => window.print()}
+              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
+            >
+              Print / Save PDF
+            </button>
+          </div>
+
+          <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 leading-relaxed font-medium">
+            {aiReport.plain_english_summary}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            {(aiReport.location_type_summary || []).map((loc: any) => (
+              <div key={loc.location_type} className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                <div className="font-bold text-navy-900">{loc.location_type}s Total: {loc.total}</div>
+                <div className="text-[11px] text-slate-600 mt-1">
+                  Working: <strong className="text-emerald-700">{loc.working}</strong> &bull; Damaged: <strong className="text-rose-700">{loc.damaged}</strong> &bull; Repair: <strong className="text-blue-700">{loc.under_repair}</strong>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+            <div>
+              <h4 className="font-bold text-slate-800 mb-2">Department-Wise Inventory</h4>
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200">
+                    <th className="py-1.5 px-2">Department</th>
+                    <th className="py-1.5 px-2 text-center">Total</th>
+                    <th className="py-1.5 px-2 text-center">Working</th>
+                    <th className="py-1.5 px-2 text-center">Damaged/Repair</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(aiReport.department_breakdown || []).map((d: any) => (
+                    <tr key={d.department}>
+                      <td className="py-1.5 px-2 font-semibold">{d.department}</td>
+                      <td className="py-1.5 px-2 text-center font-bold">{d.total}</td>
+                      <td className="py-1.5 px-2 text-center text-emerald-700">{d.working}</td>
+                      <td className="py-1.5 px-2 text-center text-amber-700">{(d.damaged || 0) + (d.under_repair || 0)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div>
+              <h4 className="font-bold text-slate-800 mb-2">Category-Wise Inventory</h4>
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200">
+                    <th className="py-1.5 px-2">Category</th>
+                    <th className="py-1.5 px-2 text-center">Total</th>
+                    <th className="py-1.5 px-2 text-center">Working</th>
+                    <th className="py-1.5 px-2 text-center">Damaged/Repair</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(aiReport.category_breakdown || []).map((c: any) => (
+                    <tr key={c.category}>
+                      <td className="py-1.5 px-2 font-semibold">{c.category}</td>
+                      <td className="py-1.5 px-2 text-center font-bold">{c.total}</td>
+                      <td className="py-1.5 px-2 text-center text-emerald-700">{c.working}</td>
+                      <td className="py-1.5 px-2 text-center text-amber-700">{(c.damaged || 0) + (c.under_repair || 0)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Per Laboratory Breakdown and Export Buttons */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">

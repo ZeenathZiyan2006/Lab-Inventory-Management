@@ -15,6 +15,7 @@ import {
   Repeat,
   Truck,
   Trash2,
+  Wifi,
   X
 } from 'lucide-react';
 import { triggerSelectionGreeting } from './effects/SelectionGreetingRobot';
@@ -23,6 +24,7 @@ export type PageId =
   | 'dashboard'
   | 'labs'
   | 'inventory'
+  | 'computer_sets'
   | 'faults'
   | 'exchange'
   | 'transfers'
@@ -32,6 +34,7 @@ export type PageId =
   | 'timetable'
   | 'ai'
   | 'reports'
+  | 'network'
   | 'users'
   | 'audit';
 
@@ -69,6 +72,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'inventory' as PageId,
       label: 'Lab Inventory',
+      icon: Box,
+      roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'HOD', 'PRINCIPAL']
+    },
+    {
+      id: 'computer_sets' as PageId,
+      label: 'Computer Sets',
       icon: Box,
       roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'HOD', 'PRINCIPAL']
     },
@@ -127,6 +136,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'HOD', 'PRINCIPAL']
     },
     {
+      id: 'network' as PageId,
+      label: 'Server & Wi-Fi Monitor',
+      icon: Wifi,
+      roles: ['ADMIN', 'SERVER', 'PRINCIPAL', 'HOD', 'LAB_INSTRUCTOR']
+    },
+    {
       id: 'users' as PageId,
       label: 'User Management',
       icon: Users,
@@ -134,7 +149,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'audit' as PageId,
-      label: 'Audit Trail',
+      label: 'Server Activity Logs',
       icon: ShieldCheck,
       roles: ['ADMIN', 'SERVER']
     }

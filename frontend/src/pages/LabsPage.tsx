@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../services/api';
+import { LabCapacityPanel } from '../components/LabCapacityPanel';
 import {
   Building2,
   Plus,
@@ -341,6 +342,9 @@ export const LabsPage: React.FC = () => {
           ))}
         </div>
       )}
+
+      {/* Lab Equipment Capacity & Student Seating Capacity Panel */}
+      {!loading && labs.length > 0 && <LabCapacityPanel labs={labs} />}
 
       {/* Create / Edit Laboratory Modal */}
       {showModal && (

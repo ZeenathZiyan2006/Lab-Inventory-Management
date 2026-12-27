@@ -1691,6 +1691,79 @@ def ensure_master_workflow_examples():
                     allocated_by_id=u_srv.id if u_srv else None,
                 ))
 
+        # Backfill Lab vs Classroom vs Facility room_type non-destructively
+        for l_row in db.query(Laboratory).all():
+            low_n = f"{l_row.name or ''} {l_row.code or ''}".lower()
+            if "classroom" in low_n or "cls" in low_n:
+                l_row.room_type = "Classroom"
+            elif "cabin" in low_n or "fac" in low_n:
+                l_row.room_type = "Facility"
+            elif not getattr(l_row, "room_type", None):
+                l_row.room_type = "Lab"
+
+        # Seed worked example Computer Sets (PC-001 & PC-002) with linked components (Point 3)
+        if lab1 and not db.query(Asset).filter(Asset.is_computer_set == True).first():
+            for set_idx, set_code in enumerate(["PC-001", "PC-002"], start=1):
+                parent_id_str = f"SMVITM-AIDS-LAB1-SET-{set_code}"
+                if not db.query(Asset).filter(Asset.asset_id == parent_id_str).first():
+                    p_set = Asset(
+                        asset_id=parent_id_str,
+                        name=f"Computer Set {set_code}",
+                        category="IT and Computing Assets",
+                        manufacturer="Dell OptiPlex 7090",
+                        model="Computer Set Bundle",
+                        department_id=lab1.department_id or 1,
+                        lab_id=lab1.id,
+                        location_in_lab=f"Row 1, {set_code}",
+                        purchase_date=now - timedelta(days=400),
+                        purchase_cost=58000.0,
+                        warranty_expiry=now + timedelta(days=320),
+                        status=AssetStatus.WORKING,
+                        condition="Working",
+                        location_status="Assigned to Laboratory",
+                        tracking_type="Individual Asset",
+                        expected_lifespan_years=5.0,
+                        is_computer_set=True,
+                        computer_set_code=set_code,
+                        component_role="Computer Set",
+                        qr_code=f"ASSET:{parent_id_str}",
+                        is_active=True,
+                    )
+                    db.add(p_set)
+                    db.flush()
+                    for role_lbl, tag_lbl, comp_cost in [
+                        ("PC/CPU", "CPU", 38000.0),
+                        ("Monitor", "MON", 12000.0),
+                        ("Keyboard", "KBD", 1200.0),
+                        ("Mouse", "MSE", 800.0),
+                        ("Power Cable", "PWR", 450.0),
+                    ]:
+                        cid = f"SMVITM-{set_code}-{tag_lbl}"
+                        if not db.query(Asset).filter(Asset.asset_id == cid).first():
+                            db.add(Asset(
+                                asset_id=cid,
+                                name=f"{set_code} {role_lbl}",
+                                category="IT and Computing Assets",
+                                manufacturer="Dell / Logitech",
+                                department_id=lab1.department_id or 1,
+                                lab_id=lab1.id,
+                                location_in_lab=f"{set_code} ({role_lbl})",
+                                purchase_date=now - timedelta(days=400),
+                                purchase_cost=comp_cost,
+                                warranty_expiry=now + timedelta(days=320),
+                                status=AssetStatus.WORKING,
+                                condition="Working",
+                                location_status="Assigned to Laboratory",
+                                tracking_type="Individual Asset",
+                                expected_lifespan_years=5.0,
+                                is_computer_set=False,
+                                parent_asset_id=p_set.id,
+                                computer_set_code=set_code,
+                                component_role=role_lbl,
+                                qr_code=f"ASSET:{cid}",
+                                is_active=True,
+                            ))
+
         db.commit()
         logger.info("Master workflow example records ensured safely.")
     except Exception as e:

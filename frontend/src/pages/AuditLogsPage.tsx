@@ -8,6 +8,9 @@ interface AuditRecord {
   action: string;
   entity_type: string;
   entity_id?: string;
+  asset_code?: string;
+  lab_name?: string;
+  department_name?: string;
   details?: string;
   ip_address?: string;
   timestamp: string;
@@ -17,16 +20,20 @@ export const AuditLogsPage: React.FC = () => {
   const [logs, setLogs] = useState<AuditRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [actionSearch, setActionSearch] = useState('');
+  const [assetSearch, setAssetSearch] = useState('');
+  const [labSearch, setLabSearch] = useState('');
 
   useEffect(() => {
     loadLogs();
-  }, [actionSearch]);
+  }, [actionSearch, assetSearch, labSearch]);
 
   const loadLogs = async () => {
     setLoading(true);
     try {
-      let endpoint = `/audit?limit=100`;
+      let endpoint = `/audit?limit=150`;
       if (actionSearch) endpoint += `&action=${encodeURIComponent(actionSearch)}`;
+      if (assetSearch) endpoint += `&asset_code=${encodeURIComponent(assetSearch)}`;
+      if (labSearch) endpoint += `&lab_name=${encodeURIComponent(labSearch)}`;
       const data = await apiRequest<AuditRecord[]>(endpoint);
       setLogs(data);
     } catch (err) {
@@ -50,13 +57,27 @@ export const AuditLogsPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="w-full sm:w-64">
+        <div className="flex flex-wrap gap-2 w-full sm:w-auto">
           <input
             type="text"
             value={actionSearch}
             onChange={(e) => setActionSearch(e.target.value)}
-            placeholder="Filter action (e.g. LOGIN, ASSET, HOD)..."
-            className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-navy-600"
+            placeholder="Filter action (LOGIN, LOGOUT, LAB_ID)..."
+            className="w-full sm:w-52 px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-800"
+          />
+          <input
+            type="text"
+            value={assetSearch}
+            onChange={(e) => setAssetSearch(e.target.value)}
+            placeholder="Asset ID..."
+            className="w-full sm:w-40 px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-800"
+          />
+          <input
+            type="text"
+            value={labSearch}
+            onChange={(e) => setLabSearch(e.target.value)}
+            placeholder="Lab / Dept..."
+            className="w-full sm:w-40 px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-800"
           />
         </div>
       </div>
@@ -93,7 +114,9 @@ export const AuditLogsPage: React.FC = () => {
                       </span>
                     </td>
                     <td className="py-3 px-4 text-slate-600 font-sans">
-                      {l.entity_type} {l.entity_id ? `(#${l.entity_id})` : ''}
+                      <div>{l.entity_type} {l.entity_id ? `(#${l.entity_id})` : ''}</div>
+                      {l.asset_code && <div className="text-[10px] font-mono text-cyan-700">{l.asset_code}</div>}
+                      {l.lab_name && <div className="text-[10px] text-slate-500">{l.lab_name}</div>}
                     </td>
                     <td className="py-3 px-4 font-sans text-slate-700 max-w-sm">
                       {l.details}

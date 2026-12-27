@@ -177,6 +177,14 @@ interface AssetDetail extends Asset {
   movements?: any[];
   defect_history?: any[];
   allocations?: EquipmentAllocation[];
+  components?: any[];
+  component_replacements?: any[];
+  tracking_type?: string;
+  expected_lifespan_years?: number;
+  age_years?: number;
+  remaining_lifespan_years?: number;
+  lifespan_status?: string;
+  room_type?: string;
   previous_repair_expenses?: number;
 }
 
@@ -193,7 +201,22 @@ const ALLOWED_TRANSITIONS: Record<string, string[]> = {
 
 export const InventoryPage: React.FC = () => {
   const { user } = useAuth();
-  const [tab, setTab] = useState<'assets' | 'bulk' | 'allocations'>('assets');
+  const [tab, setTab] = useState<'assets' | 'bulk' | 'allocations' | 'computer-sets'>('assets');
+  const [computerSetsData, setComputerSetsData] = useState<{ computer_sets: any[]; spare_and_component_pool: any[]; replacement_history: any[] }>({
+    computer_sets: [],
+    spare_and_component_pool: [],
+    replacement_history: [],
+  });
+  const [showCreateSetModal, setShowCreateSetModal] = useState(false);
+  const [newSetCode, setNewSetCode] = useState('');
+  const [newSetName, setNewSetName] = useState('');
+  const [newSetLabId, setNewSetLabId] = useState(1);
+  const [newSetMfg, setNewSetMfg] = useState('Dell OptiPlex');
+  const [replaceModalCtx, setReplaceModalCtx] = useState<{ setObj: any; oldComp: any } | null>(null);
+  const [replaceNewCompId, setReplaceNewCompId] = useState<string>('');
+  const [replaceOldCondition, setReplaceOldCondition] = useState('Damaged');
+  const [replaceReason, setReplaceReason] = useState('');
+  const [replaceErr, setReplaceErr] = useState<string | null>(null);
   const [allocationsList, setAllocationsList] = useState<EquipmentAllocation[]>([]);
   const [usageSummary, setUsageSummary] = useState<any[]>([]);
   const [allocFilterStatus, setAllocFilterStatus] = useState<string>('');
@@ -276,6 +299,10 @@ export const InventoryPage: React.FC = () => {
   const [newLabId, setNewLabId] = useState<number>(1);
   const [newLocation, setNewLocation] = useState('');
   const [newCost, setNewCost] = useState<number | ''>('');
+  const [newTrackingType, setNewTrackingType] = useState('Individual Asset');
+  const [newLifespan, setNewLifespan] = useState<number | ''>(5);
+  const [aiClassifyResult, setAiClassifyResult] = useState<any>(null);
+  const [aiClassifying, setAiClassifying] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
 
   // Status Modal
@@ -450,13 +477,99 @@ export const InventoryPage: React.FC = () => {
         if (selectedLab) endpoint += `lab_id=${selectedLab}&`;
         const data = await apiRequest<BulkItem[]>(endpoint);
         setBulkItems(data);
-      } else {
+      } else if (tab === 'allocations') {
         await loadAllocationsData();
+      } else {
+        await loadComputerSets();
       }
     } catch (err) {
       console.error(err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadComputerSets = async () => {
+    try {
+      let url = `/inventory/computer-sets`;
+      if (selectedLab) url += `?lab_id=${selectedLab}`;
+      const res = await apiRequest<any>(url);
+      setComputerSetsData(res);
+    } catch (err) {
+      console.error('Failed to load computer sets', err);
+    }
+  };
+
+  const handleCreateComputerSet = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newSetCode.trim()) return;
+    try {
+      await apiRequest('/inventory/computer-sets/create', {
+        method: 'POST',
+        body: JSON.stringify({
+          computer_set_code: newSetCode.trim(),
+          set_name: newSetName.trim() || `Computer Set ${newSetCode.trim().toUpperCase()}`,
+          lab_id: Number(newSetLabId),
+          manufacturer: newSetMfg.trim() || 'Dell',
+        }),
+      });
+      setShowCreateSetModal(false);
+      setNewSetCode('');
+      setNewSetName('');
+      await loadComputerSets();
+      await loadSummary();
+    } catch (err: any) {
+      alert(err.message || 'Failed to register computer set');
+    }
+  };
+
+  const handleReplaceComponent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!replaceModalCtx || !replaceNewCompId || !replaceReason.trim()) {
+      setReplaceErr('Please select a replacement component and provide a reason.');
+      return;
+    }
+    setReplaceErr(null);
+    try {
+      await apiRequest('/inventory/computer-sets/replace-component', {
+        method: 'POST',
+        body: JSON.stringify({
+          computer_set_id: replaceModalCtx.setObj.id,
+          old_component_id: replaceModalCtx.oldComp.id,
+          new_component_id: Number(replaceNewCompId),
+          old_component_condition: replaceOldCondition,
+          reason: replaceReason.trim(),
+        }),
+      });
+      setReplaceModalCtx(null);
+      setReplaceNewCompId('');
+      setReplaceReason('');
+      await loadComputerSets();
+    } catch (err: any) {
+      setReplaceErr(err.message || 'Failed to replace component');
+    }
+  };
+
+  const handleAiClassifyNewItem = async () => {
+    if (!newName.trim()) return;
+    setAiClassifying(true);
+    try {
+      const res = await apiRequest<any>('/ai/classify-item', {
+        method: 'POST',
+        body: JSON.stringify({
+          item_name: newName.trim(),
+          description: `${newMfg} ${newModel}`.trim() || undefined,
+          lab_id: Number(newLabId),
+          quantity: 1,
+        }),
+      });
+      setAiClassifyResult(res);
+      if (res.suggested_category) setNewCategory(res.suggested_category);
+      if (res.suggested_tracking_type) setNewTrackingType(res.suggested_tracking_type);
+    } catch (err) {
+      console.error('AI classification failed', err);
+    } finally {
+      setAiClassifying(false);
     }
   };
 
@@ -680,6 +793,8 @@ export const InventoryPage: React.FC = () => {
           lab_id: Number(newLabId),
           location_in_lab: newLocation.trim() || undefined,
           purchase_cost: newCost !== '' ? Number(newCost) : undefined,
+          tracking_type: newTrackingType,
+          expected_lifespan_years: newLifespan !== '' ? Number(newLifespan) : undefined,
           status: 'Working'
         })
       });
@@ -700,6 +815,9 @@ export const InventoryPage: React.FC = () => {
     setNewModel('');
     setNewLocation('');
     setNewCost('');
+    setNewTrackingType('Individual Asset');
+    setNewLifespan(5);
+    setAiClassifyResult(null);
     setAddError(null);
   };
 
@@ -990,6 +1108,19 @@ export const InventoryPage: React.FC = () => {
               }`}
             >
               Usage & Allocations ({allocationsList.filter(a => a.availability_status === 'In Use').length})
+            </button>
+            <button
+              onClick={() => {
+                setTab('computer-sets');
+                setPage(1);
+              }}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition duration-150 ${
+                tab === 'computer-sets'
+                  ? 'bg-[#800B35] text-white shadow-sm'
+                  : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              Computer Sets ({computerSetsData.computer_sets.length})
             </button>
           </div>
 
@@ -1447,7 +1578,7 @@ export const InventoryPage: React.FC = () => {
               </table>
             </div>
           )
-        ) : (
+        ) : tab === 'allocations' ? (
           /* Equipment Usage & Individual Allocation Records Tab */
           <div className="space-y-5">
             {usageSummary.length > 0 && (
@@ -1576,6 +1707,115 @@ export const InventoryPage: React.FC = () => {
               </div>
             )}
           </div>
+        ) : (
+          /* Computer Sets & Component Replacement Tab (Point 3) */
+          <div className="space-y-5">
+            <div className="flex flex-wrap justify-between items-center gap-3">
+              <div>
+                <h4 className="text-sm font-bold text-slate-900">Computer Sets &amp; Linked Components</h4>
+                <p className="text-xs text-slate-500">
+                  Manage parent Computer Sets (PC/CPU, Monitor, Keyboard, Mouse, Power Cable) and track component swaps without losing history.
+                </p>
+              </div>
+              {canEdit && (
+                <button
+                  onClick={() => {
+                    setNewSetCode(`PC-${String(computerSetsData.computer_sets.length + 1).padStart(3, '0')}`);
+                    setNewSetName('');
+                    setNewSetLabId(labs[0]?.id || 1);
+                    setShowCreateSetModal(true);
+                  }}
+                  className="px-3.5 py-2 bg-navy-900 hover:bg-navy-800 text-white rounded-xl text-xs font-semibold flex items-center space-x-1.5"
+                >
+                  <Plus className="h-3.5 w-3.5 text-cyan-400" />
+                  <span>Register Computer Set</span>
+                </button>
+              )}
+            </div>
+
+            {computerSetsData.computer_sets.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-400">
+                No Computer Sets registered yet for this laboratory filter.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {computerSetsData.computer_sets.map((cs: any) => (
+                  <div key={cs.id} className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
+                    <div className="flex justify-between items-start gap-2 border-b border-slate-200 pb-2">
+                      <div>
+                        <div className="font-mono font-bold text-cyan-700 text-xs">{cs.computer_set_code || cs.asset_id}</div>
+                        <div className="font-bold text-slate-900 text-sm">{cs.name}</div>
+                        <div className="text-[11px] text-slate-500">{cs.lab_name} &bull; {cs.location_in_lab || 'Station'}</div>
+                      </div>
+                      {getStatusBadge(cs.status)}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-bold text-slate-700">Linked Components ({(cs.components || []).length}):</div>
+                      {(cs.components || []).map((comp: any) => (
+                        <div key={comp.id} className="flex flex-wrap justify-between items-center gap-2 bg-white p-2 rounded-lg border border-slate-200 text-xs">
+                          <div>
+                            <span className="font-bold text-slate-900">{comp.component_role || 'Component'}:</span>{' '}
+                            <span className="font-mono text-cyan-700">{comp.asset_id}</span>
+                            <span className="text-[10px] text-slate-500 ml-1.5">({comp.condition || comp.status})</span>
+                          </div>
+                          {canEdit && (
+                            <button
+                              onClick={() => {
+                                setReplaceModalCtx({ setObj: cs, oldComp: comp });
+                                setReplaceNewCompId('');
+                                setReplaceOldCondition('Damaged');
+                                setReplaceReason('');
+                                setReplaceErr(null);
+                              }}
+                              className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded text-[10px] font-bold"
+                            >
+                              Replace Component
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Complete Component Replacement History Table */}
+            <div className="pt-3 border-t border-slate-200 space-y-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                Complete Component Replacement History ({computerSetsData.replacement_history.length})
+              </h4>
+              {computerSetsData.replacement_history.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-400">No component replacements recorded yet.</div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200">
+                        <th className="py-2 px-3">Date</th>
+                        <th className="py-2 px-3">Computer Set &amp; Role</th>
+                        <th className="py-2 px-3">Old Component</th>
+                        <th className="py-2 px-3">Replacement Component</th>
+                        <th className="py-2 px-3">Reason &amp; Staff</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {computerSetsData.replacement_history.map((r: any) => (
+                        <tr key={r.id}>
+                          <td className="py-2 px-3 text-[11px] text-slate-500">{r.replaced_at ? new Date(r.replaced_at).toLocaleString() : ''}</td>
+                          <td className="py-2 px-3 font-bold text-slate-900">{r.computer_set_code} &bull; {r.component_role}</td>
+                          <td className="py-2 px-3 font-mono text-[11px] text-rose-700">{r.old_component_code} ({r.old_component_new_condition})</td>
+                          <td className="py-2 px-3 font-mono text-[11px] text-emerald-700">{r.new_component_code} (from {r.source_set_code})</td>
+                          <td className="py-2 px-3 text-[11px]">{r.reason} <span className="text-slate-400">({r.replaced_by_name})</span></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
         )}
       </div>
 
@@ -1652,6 +1892,18 @@ export const InventoryPage: React.FC = () => {
                 <div>
                   <span className="text-slate-400 block text-[10px]">Previous Repair Expenses:</span>
                   <span className="font-semibold text-rose-700">₹{(selectedAssetDetail.previous_repair_expenses || 0).toLocaleString()}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px]">Tracking Type &amp; Room:</span>
+                  <span className="font-semibold text-slate-900">{selectedAssetDetail.tracking_type || 'Individual Asset'} ({selectedAssetDetail.room_type || 'Lab'})</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px]">Expected Lifespan &amp; Age:</span>
+                  <span className="font-semibold text-slate-900">
+                    {selectedAssetDetail.expected_lifespan_years != null
+                      ? `${selectedAssetDetail.expected_lifespan_years} yrs (Age: ${selectedAssetDetail.age_years ?? 0} yrs • ${selectedAssetDetail.lifespan_status || 'Healthy'})`
+                      : 'Not Recorded'}
+                  </span>
                 </div>
               </div>
 
@@ -2432,27 +2684,77 @@ export const InventoryPage: React.FC = () => {
                     onChange={(e) => setNewCategory(e.target.value)}
                     className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-cyan-500 focus:outline-none"
                   >
-                    <option value="Computing">Computing (PCs, Workstations, Servers)</option>
-                    <option value="Electrical">Electrical (UPS, ACs, Fans, Switches)</option>
-                    <option value="Network">Networking (Switches, Routers, APs)</option>
-                    <option value="Peripherals">Peripherals (Projectors, Printers)</option>
-                    <option value="Furniture">Furniture (Chairs, Tables)</option>
+                    <option value="IT and Computing Assets">IT and Computing Assets</option>
+                    <option value="Furniture and Fixtures">Furniture and Fixtures</option>
+                    <option value="Electrical and Electronic Assets">Electrical and Electronic Assets</option>
+                    <option value="Laboratory Equipment">Laboratory Equipment</option>
+                    <option value="Consumables and Supplies">Consumables and Supplies</option>
+                    <option value="Maintenance and Utility Items">Maintenance and Utility Items</option>
+                    <option value="Computing">Computing (Legacy)</option>
+                    <option value="Electrical">Electrical (Legacy)</option>
+                    <option value="Network">Networking (Legacy)</option>
+                    <option value="Peripherals">Peripherals (Legacy)</option>
+                    <option value="Furniture">Furniture (Legacy)</option>
                   </select>
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Equipment Name *
-                </label>
+                <div className="flex justify-between items-center mb-1">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Equipment Name *
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleAiClassifyNewItem}
+                    disabled={aiClassifying || !newName.trim()}
+                    className="px-2.5 py-0.5 bg-purple-700 hover:bg-purple-800 disabled:opacity-50 text-white rounded-md text-[10px] font-bold flex items-center space-x-1"
+                  >
+                    <Zap className="h-3 w-3" />
+                    <span>{aiClassifying ? 'Classifying...' : 'AI Auto-Classify'}</span>
+                  </button>
+                </div>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Dell Precision 3660 AI Workstation"
+                  placeholder="e.g. Dell Precision 3660 AI Workstation or Wooden Chair"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-cyan-500 focus:outline-none"
                 />
+                {aiClassifyResult && (
+                  <div className="mt-1.5 p-2 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-700">
+                    <strong>AI Suggestion:</strong> {aiClassifyResult.suggested_category} &bull; {aiClassifyResult.suggested_tracking_type} &bull; {aiClassifyResult.suggested_location_type}
+                    <div className="text-[10px] text-slate-500">{aiClassifyResult.explanation}</div>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Tracking Type</label>
+                  <select
+                    value={newTrackingType}
+                    onChange={(e) => setNewTrackingType(e.target.value)}
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs"
+                  >
+                    <option value="Individual Asset">Individual Asset</option>
+                    <option value="Equipment">Equipment</option>
+                    <option value="Bulk Item">Bulk Item</option>
+                    <option value="Consumable">Consumable</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Expected Lifespan (Years)</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0.5"
+                    value={newLifespan}
+                    onChange={(e) => setNewLifespan(e.target.value ? Number(e.target.value) : '')}
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -3131,6 +3433,94 @@ export const InventoryPage: React.FC = () => {
                 >
                   {allocSaving ? 'Allocating...' : 'Confirm Allocation'}
                 </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Register Computer Set Modal */}
+      {showCreateSetModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden border border-slate-200">
+            <div className="bg-navy-900 text-white p-4 flex justify-between items-center">
+              <h3 className="font-semibold text-sm">Register New Computer Set</h3>
+              <button onClick={() => setShowCreateSetModal(false)} className="text-slate-300 hover:text-white"><X className="h-5 w-5" /></button>
+            </div>
+            <form onSubmit={handleCreateComputerSet} className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Computer Set Code *</label>
+                <input type="text" required value={newSetCode} onChange={(e) => setNewSetCode(e.target.value.toUpperCase())} placeholder="e.g. PC-003" className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Set Display Name</label>
+                <input type="text" value={newSetName} onChange={(e) => setNewSetName(e.target.value)} placeholder="e.g. Student Terminal PC-003" className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Laboratory *</label>
+                  <select value={newSetLabId} onChange={(e) => setNewSetLabId(Number(e.target.value))} className="w-full px-3 py-2 border border-slate-300 rounded-xl">
+                    {labs.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Manufacturer</label>
+                  <input type="text" value={newSetMfg} onChange={(e) => setNewSetMfg(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Automatically generates uniquely tagged PC/CPU, Monitor, Keyboard, Mouse &amp; Power Cable child assets linked to this Computer Set.
+              </p>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setShowCreateSetModal(false)} className="px-4 py-2 bg-slate-100 rounded-xl font-semibold">Cancel</button>
+                <button type="submit" className="px-4 py-2 bg-navy-900 text-white rounded-xl font-semibold">Create Set</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Replace Computer Set Component Modal */}
+      {replaceModalCtx && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden border border-slate-200">
+            <div className="bg-navy-900 text-white p-4 flex justify-between items-center">
+              <div>
+                <h3 className="font-semibold text-sm">Replace Component on {replaceModalCtx.setObj.computer_set_code}</h3>
+                <span className="text-[10px] text-slate-300 font-mono">Old: {replaceModalCtx.oldComp.asset_id} ({replaceModalCtx.oldComp.component_role})</span>
+              </div>
+              <button onClick={() => setReplaceModalCtx(null)} className="text-slate-300 hover:text-white"><X className="h-5 w-5" /></button>
+            </div>
+            <form onSubmit={handleReplaceComponent} className="p-5 space-y-3 text-xs">
+              {replaceErr && <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl">{replaceErr}</div>}
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Mark Old Component Status *</label>
+                <select value={replaceOldCondition} onChange={(e) => setReplaceOldCondition(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl">
+                  <option value="Damaged">Damaged</option>
+                  <option value="Under Repair">Under Repair</option>
+                  <option value="Needs Maintenance">Needs Maintenance</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Select Replacement Component *</label>
+                <select required value={replaceNewCompId} onChange={(e) => setReplaceNewCompId(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl">
+                  <option value="">-- Choose available component from store or another set --</option>
+                  {(computerSetsData.spare_and_component_pool || [])
+                    .filter((c: any) => c.id !== replaceModalCtx.oldComp.id && (c.condition || '').toLowerCase() !== 'damaged' && c.status !== 'Retired')
+                    .map((c: any) => (
+                      <option key={c.id} value={c.id}>
+                        {c.asset_id} — {c.name} ({c.computer_set_code || 'Spare/Pool'})
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Replacement Reason *</label>
+                <input type="text" required value={replaceReason} onChange={(e) => setReplaceReason(e.target.value)} placeholder="e.g. Damaged optical sensor replaced with spare unit" className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setReplaceModalCtx(null)} className="px-4 py-2 bg-slate-100 rounded-xl font-semibold">Cancel</button>
+                <button type="submit" className="px-4 py-2 bg-navy-900 text-white rounded-xl font-semibold">Confirm Replacement</button>
               </div>
             </form>
           </div>

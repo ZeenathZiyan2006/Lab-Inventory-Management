@@ -15,7 +15,7 @@ from app.core.permissions import get_current_user, require_roles, verify_lab_acc
 from app.models.models import (
     Asset, BulkInventory, InventoryHistory, Laboratory, User, UserRole, AssetStatus,
     FaultReport, FaultStatus, TransferRequest, RepairJob, EquipmentDocument, EquipmentMovement,
-    EquipmentAllocationRecord, EWasteItem,
+    EquipmentAllocationRecord, EWasteItem, ComponentReplacementHistory,
 )
 from app.schemas.schemas import (
     AssetCreate, AssetUpdate, AssetStatusUpdate, AssetResponse, AssetDetailResponse,
@@ -23,6 +23,7 @@ from app.schemas.schemas import (
     BulkInventoryCreate, BulkInventoryUpdate, BulkInventoryAdjust, BulkInventoryResponse,
     InventoryHistoryResponse, EquipmentDocumentResponse,
     EquipmentAllocationCreate, EquipmentAllocationReturn,
+    ComponentReplaceRequest, ComputerSetCreate,
 )
 from app.services.qr_service import generate_qr_base64
 from app.services.audit_service import log_audit
@@ -159,6 +160,27 @@ def _asset_to_response_dict(asset: Asset) -> dict:
         "remaining_guarantee_days": g_cov["days"],
         "guarantee_expiring_soon": g_cov["expiring_soon"],
         "defect_count": asset.defect_count if asset.defect_count is not None else 0,
+        "tracking_type": getattr(asset, "tracking_type", None) or "Individual Asset",
+        "expected_lifespan_years": getattr(asset, "expected_lifespan_years", None),
+        "age_years": round((datetime.utcnow() - asset.purchase_date).days / 365.25, 2) if asset.purchase_date else None,
+        "remaining_lifespan_years": (
+            round(float(asset.expected_lifespan_years) - ((datetime.utcnow() - asset.purchase_date).days / 365.25), 2)
+            if (asset.purchase_date and getattr(asset, "expected_lifespan_years", None))
+            else None
+        ),
+        "lifespan_status": (
+            ("End of Lifespan Approaching" if ((datetime.utcnow() - asset.purchase_date).days / 365.25) >= (float(asset.expected_lifespan_years) * 0.8) else "Healthy")
+            if (asset.purchase_date and getattr(asset, "expected_lifespan_years", None))
+            else "Not Recorded"
+        ),
+        "is_computer_set": bool(getattr(asset, "is_computer_set", False)),
+        "parent_asset_id": getattr(asset, "parent_asset_id", None),
+        "computer_set_code": getattr(asset, "computer_set_code", None),
+        "component_role": getattr(asset, "component_role", None),
+        "room_type": (
+            getattr(asset.laboratory, "room_type", None)
+            or ("Classroom" if asset.laboratory and ("classroom" in asset.laboratory.name.lower() or "cls" in asset.laboratory.code.lower()) else "Lab")
+        ) if asset.laboratory else "Lab",
     }
 
 def _bulk_to_response_dict(b: BulkInventory, db: Optional[Session] = None) -> dict:
@@ -176,6 +198,11 @@ def _bulk_to_response_dict(b: BulkInventory, db: Optional[Session] = None) -> di
         "department_id": b.department_id,
         "lab_id": b.lab_id,
         "lab_name": b.laboratory.name if b.laboratory else f"Lab {b.lab_id}",
+        "room_type": (
+            getattr(b.laboratory, "room_type", None)
+            or ("Classroom" if b.laboratory and ("classroom" in b.laboratory.name.lower() or "cls" in b.laboratory.code.lower()) else "Lab")
+        ) if b.laboratory else "Lab",
+        "tracking_type": getattr(b, "tracking_type", None) or "Bulk Item",
         "total_quantity": b.total_quantity,
         "working_quantity": b.working_quantity,
         "damaged_quantity": b.damaged_quantity,
@@ -245,6 +272,8 @@ def get_assets(
     manufacturer: Optional[str] = Query(None),
     condition: Optional[str] = Query(None),
     location_status: Optional[str] = Query(None),
+    tracking_type: Optional[str] = Query(None),
+    room_type: Optional[str] = Query(None),
     warranty_status: Optional[str] = Query(None),
     guarantee_status: Optional[str] = Query(None),
     include_retired: bool = Query(False),
@@ -282,6 +311,14 @@ def get_assets(
         query = query.filter(Asset.condition.ilike(f"%{condition.strip()}%"))
     if location_status:
         query = query.filter(Asset.location_status.ilike(f"%{location_status.strip()}%"))
+    if tracking_type:
+        query = query.filter(Asset.tracking_type.ilike(f"%{tracking_type.strip()}%"))
+    if room_type:
+        matching_lab_ids = [
+            l.id for l in db.query(Laboratory).all()
+            if ((getattr(l, "room_type", None) or ("Classroom" if "classroom" in l.name.lower() or "cls" in l.code.lower() else "Lab")).lower() == room_type.strip().lower())
+        ]
+        query = query.filter(Asset.lab_id.in_(matching_lab_ids)) if matching_lab_ids else query.filter(Asset.id == -1)
     if search:
         search_term = f"%{search.strip()}%"
         query = query.filter(
@@ -451,6 +488,18 @@ def get_asset_details(
     asset_allocs = db.query(EquipmentAllocationRecord).filter(EquipmentAllocationRecord.asset_id == asset.id).order_by(desc(EquipmentAllocationRecord.allocated_date)).all()
     alloc_list = [_allocation_to_dict(al) for al in asset_allocs]
 
+    linked_components = db.query(Asset).filter(
+        (Asset.parent_asset_id == asset.id) |
+        ((Asset.computer_set_code == asset.computer_set_code) & (Asset.id != asset.id) & (Asset.computer_set_code.isnot(None)))
+    ).all() if (getattr(asset, "is_computer_set", False) or getattr(asset, "computer_set_code", None)) else []
+
+    comp_rep_history = db.query(ComponentReplacementHistory).filter(
+        (ComponentReplacementHistory.computer_set_id == asset.id) |
+        (ComponentReplacementHistory.old_component_id == asset.id) |
+        (ComponentReplacementHistory.new_component_id == asset.id) |
+        ((ComponentReplacementHistory.computer_set_code == asset.computer_set_code) & (Asset.computer_set_code.isnot(None)))
+    ).order_by(desc(ComponentReplacementHistory.replaced_at)).all()
+
     base_dict = _asset_to_response_dict(asset)
     base_dict.update({
         "laboratory_name": asset.laboratory.name if asset.laboratory else f"Lab {asset.lab_id}",
@@ -462,6 +511,21 @@ def get_asset_details(
         "previous_repair_expenses": round(float(previous_repairs), 2),
         "defect_history": defect_history,
         "allocations": alloc_list,
+        "components": [_asset_to_response_dict(c) for c in linked_components],
+        "component_replacements": [{
+            "id": r.id,
+            "computer_set_code": r.computer_set_code,
+            "component_role": r.component_role,
+            "old_component_code": r.old_component_code,
+            "old_component_name": r.old_component_name,
+            "old_component_new_condition": r.old_component_new_condition,
+            "new_component_code": r.new_component_code,
+            "new_component_name": r.new_component_name,
+            "source_set_code": r.source_set_code,
+            "reason": r.reason,
+            "replaced_by_name": r.replaced_by.full_name if r.replaced_by else "Staff",
+            "replaced_at": r.replaced_at.isoformat() if r.replaced_at else None,
+        } for r in comp_rep_history],
     })
     return base_dict
 
@@ -473,6 +537,8 @@ EXTENDED_ASSET_FIELDS = (
     "service_provider_contact", "warranty_available", "warranty_start_date", "warranty_duration",
     "warranty_terms", "warranty_covered_parts", "extended_warranty_info",
     "guarantee_available", "guarantee_start_date", "guarantee_end_date", "guarantee_duration",
+    "tracking_type", "expected_lifespan_years", "is_computer_set", "parent_asset_id",
+    "computer_set_code", "component_role",
 )
 
 
@@ -561,7 +627,7 @@ def upload_asset_document(
 def create_asset(
     payload: AssetCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.ADMIN]))
+    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.SERVER, UserRole.ADMIN]))
 ):
     if not verify_lab_access(current_user, payload.lab_id, db):
         raise HTTPException(status_code=403, detail="Not authorized for this laboratory")
@@ -615,7 +681,13 @@ def create_asset(
     db.add(history)
     db.commit()
 
-    log_audit(db, "CREATE_ASSET", "Asset", str(new_asset.id), current_user, f"Registered asset {new_asset.asset_id}")
+    log_audit(
+        db, "CREATE_ASSET", "Asset", str(new_asset.id), current_user,
+        details=f"Registered asset {new_asset.asset_id}",
+        asset_code=new_asset.asset_id,
+        lab_name=new_asset.laboratory.name if new_asset.laboratory else f"Lab {new_asset.lab_id}",
+        department_name=new_asset.department.name if new_asset.department else "AI & Data Science",
+    )
     return _asset_to_response_dict(new_asset)
 
 @router.put("/assets/{asset_id}", response_model=AssetResponse)
@@ -675,7 +747,13 @@ def update_asset(
     db.add(history)
     db.commit()
 
-    log_audit(db, "UPDATE_ASSET", "Asset", str(asset.id), current_user, f"Updated asset {asset.asset_id}")
+    log_audit(
+        db, "UPDATE_ASSET", "Asset", str(asset.id), current_user,
+        details=f"Updated asset {asset.asset_id}",
+        asset_code=asset.asset_id,
+        lab_name=asset.laboratory.name if asset.laboratory else f"Lab {asset.lab_id}",
+        department_name=asset.department.name if asset.department else "AI & Data Science",
+    )
     return _asset_to_response_dict(asset)
 
 @router.put("/assets/{asset_id}/status", response_model=AssetResponse)
@@ -1341,4 +1419,286 @@ def return_allocated_equipment(
         "record": _allocation_to_dict(rec),
         "used_quantity": used_after,
         "remaining_available": remaining_after,
+    }
+
+
+@router.get("/computer-sets")
+def list_computer_sets(
+    lab_id: Optional[int] = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Point 3: Returns Computer Sets (parent workstations) with their linked components and full replacement history."""
+    if current_user.role == UserRole.EXTERNAL_HOD:
+        raise HTTPException(status_code=403, detail="External HOD access is restricted to External Lab Exchange")
+    q = db.query(Asset).filter(Asset.is_computer_set == True, Asset.is_active == True)
+    if lab_id:
+        if not verify_lab_access(current_user, lab_id, db):
+            raise HTTPException(status_code=403, detail="Not authorized for this laboratory")
+        q = q.filter(Asset.lab_id == lab_id)
+    elif current_user.role == UserRole.LAB_INSTRUCTOR:
+        assigned_ids = [l.id for l in current_user.assigned_labs]
+        q = q.filter(Asset.lab_id.in_(assigned_ids))
+
+    sets = q.order_by(Asset.computer_set_code.asc(), Asset.asset_id.asc()).all()
+    set_ids = [s.id for s in sets]
+    all_children = db.query(Asset).filter(Asset.parent_asset_id.in_(set_ids), Asset.is_active == True).all() if set_ids else []
+    children_by_parent: dict = {}
+    for ch in all_children:
+        children_by_parent.setdefault(ch.parent_asset_id, []).append(_asset_to_response_dict(ch))
+
+    # Also return unlinked or swappable spare components (Monitor/Keyboard/Mouse/PC/Power Cable)
+    spare_q = db.query(Asset).filter(Asset.is_active == True, Asset.is_computer_set == False)
+    if lab_id:
+        spare_q = spare_q.filter(Asset.lab_id == lab_id)
+    spare_components = [_asset_to_response_dict(a) for a in spare_q.limit(200).all()]
+
+    rep_history = db.query(ComponentReplacementHistory).order_by(desc(ComponentReplacementHistory.replaced_at)).limit(50).all()
+
+    return {
+        "computer_sets": [
+            {
+                **_asset_to_response_dict(s),
+                "components": children_by_parent.get(s.id, []),
+            }
+            for s in sets
+        ],
+        "spare_and_component_pool": spare_components,
+        "replacement_history": [
+            {
+                "id": r.id,
+                "computer_set_id": r.computer_set_id,
+                "computer_set_code": r.computer_set_code,
+                "component_role": r.component_role,
+                "old_component_id": r.old_component_id,
+                "old_component_code": r.old_component_code,
+                "old_component_name": r.old_component_name,
+                "old_component_new_condition": r.old_component_new_condition,
+                "new_component_id": r.new_component_id,
+                "new_component_code": r.new_component_code,
+                "new_component_name": r.new_component_name,
+                "source_set_code": r.source_set_code,
+                "reason": r.reason,
+                "replaced_by_name": r.replaced_by.full_name if r.replaced_by else "Staff",
+                "replaced_at": r.replaced_at.isoformat() if r.replaced_at else None,
+            }
+            for r in rep_history
+        ],
+    }
+
+
+@router.post("/computer-sets/create")
+def create_computer_set_with_components(
+    payload: ComputerSetCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.SERVER, UserRole.ADMIN]))
+):
+    """Point 3: Creates a parent Computer Set (e.g. PC-001) and auto-creates uniquely tagged component assets linked to it."""
+    if not verify_lab_access(current_user, payload.lab_id, db):
+        raise HTTPException(status_code=403, detail="Not authorized for this laboratory")
+
+    code = payload.computer_set_code.strip().upper()
+    lab = db.query(Laboratory).filter(Laboratory.id == payload.lab_id).first()
+    lab_prefix = lab.code if lab else f"LAB{payload.lab_id}"
+    parent_asset_id_str = f"SMVITM-{lab_prefix}-{code}"
+    if db.query(Asset).filter(Asset.asset_id == parent_asset_id_str).first():
+        raise HTTPException(status_code=400, detail=f"Computer Set '{parent_asset_id_str}' already exists")
+
+    parent_asset = Asset(
+        asset_id=parent_asset_id_str,
+        name=(payload.set_name or f"Computer Set {code}").strip(),
+        category="IT and Computing Assets",
+        manufacturer=payload.manufacturer or "Dell / Institutional Build",
+        department_id=payload.department_id,
+        lab_id=payload.lab_id,
+        location_in_lab=payload.location_in_lab or code,
+        purchase_date=payload.purchase_date,
+        purchase_cost=payload.purchase_cost,
+        warranty_expiry=payload.warranty_expiry,
+        status=AssetStatus.WORKING,
+        condition="Working",
+        location_status="Assigned to Laboratory",
+        tracking_type="Individual Asset",
+        expected_lifespan_years=payload.expected_lifespan_years or 5.0,
+        is_computer_set=True,
+        computer_set_code=code,
+        component_role="Computer Set",
+        qr_code=f"ASSET:{parent_asset_id_str}",
+        is_active=True,
+    )
+    db.add(parent_asset)
+    db.flush()
+
+    created_components = []
+    for role_label in (payload.component_roles or ["PC/CPU", "Monitor", "Keyboard", "Mouse", "Power Cable"]):
+        clean_role = role_label.strip()
+        short_tag = "".join(ch for ch in clean_role.upper() if ch.isalnum())[:4] or "COMP"
+        comp_asset_id = f"{parent_asset_id_str}-{short_tag}"
+        if db.query(Asset).filter(Asset.asset_id == comp_asset_id).first():
+            comp_asset_id = f"{comp_asset_id}-{uuid.uuid4().hex[:3].upper()}"
+        comp = Asset(
+            asset_id=comp_asset_id,
+            name=f"{code} {clean_role}",
+            category="IT and Computing Assets",
+            manufacturer=payload.manufacturer or "Dell",
+            department_id=payload.department_id,
+            lab_id=payload.lab_id,
+            location_in_lab=f"{payload.location_in_lab or code} ({clean_role})",
+            purchase_date=payload.purchase_date,
+            warranty_expiry=payload.warranty_expiry,
+            status=AssetStatus.WORKING,
+            condition="Working",
+            location_status="Assigned to Laboratory",
+            tracking_type="Individual Asset",
+            expected_lifespan_years=payload.expected_lifespan_years or 5.0,
+            is_computer_set=False,
+            parent_asset_id=parent_asset.id,
+            computer_set_code=code,
+            component_role=clean_role,
+            qr_code=f"ASSET:{comp_asset_id}",
+            is_active=True,
+        )
+        db.add(comp)
+        db.flush()
+        created_components.append(comp)
+
+    db.add(InventoryHistory(
+        asset_id=parent_asset.id,
+        user_id=current_user.id,
+        action="Computer Set Registered",
+        new_status="Working",
+        reason=f"Created Computer Set {code} with {len(created_components)} linked component(s)",
+    ))
+    db.commit()
+    db.refresh(parent_asset)
+
+    log_audit(
+        db,
+        "CREATE_COMPUTER_SET",
+        "Asset",
+        str(parent_asset.id),
+        current_user,
+        details=f"Registered Computer Set {code} ({parent_asset.asset_id}) with {len(created_components)} components",
+        asset_code=parent_asset.asset_id,
+        lab_name=lab.name if lab else f"Lab {payload.lab_id}",
+    )
+
+    return {
+        "computer_set": _asset_to_response_dict(parent_asset),
+        "components": [_asset_to_response_dict(c) for c in created_components],
+    }
+
+
+@router.post("/computer-sets/replace-component")
+def replace_computer_set_component(
+    payload: ComponentReplaceRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles([UserRole.LAB_INSTRUCTOR, UserRole.TECHNICIAN, UserRole.SERVER, UserRole.ADMIN]))
+):
+    """
+    Point 3: Replaces a damaged component on a Computer Set (e.g. PC-001 damaged mouse) with another working component
+    from another set or spare pool while preserving full previous assignment & replacement history.
+    """
+    target_set = db.query(Asset).filter(Asset.id == payload.computer_set_id, Asset.is_computer_set == True).first()
+    if not target_set:
+        raise HTTPException(status_code=404, detail="Target Computer Set not found")
+
+    old_comp = db.query(Asset).filter(Asset.id == payload.old_component_id).first()
+    new_comp = db.query(Asset).filter(Asset.id == payload.new_component_id).first()
+    if not old_comp or not new_comp:
+        raise HTTPException(status_code=404, detail="Old or replacement component asset not found")
+    if old_comp.id == new_comp.id:
+        raise HTTPException(status_code=400, detail="Old and replacement component must be different assets")
+    if (new_comp.condition or "").lower() in ("e-waste", "disposed", "damaged") or new_comp.status == AssetStatus.RETIRED:
+        raise HTTPException(status_code=400, detail=f"Selected replacement component {new_comp.asset_id} is not usable ({new_comp.condition or new_comp.status.value})")
+
+    set_code = target_set.computer_set_code or target_set.asset_id
+    comp_role = old_comp.component_role or new_comp.component_role or "Peripheral Component"
+    source_set_code = new_comp.computer_set_code or "Spare / Store"
+    old_cond = (payload.old_component_condition or "Damaged").strip()
+
+    # 1. Preserve old component's record cleanly: detach from active slot, mark Damaged/Under Repair, retain metadata
+    old_comp.parent_asset_id = None
+    old_comp.condition = old_cond
+    old_comp.status = AssetStatus.UNDER_REPAIR if "repair" in old_cond.lower() else AssetStatus.DAMAGED
+    old_comp.location_status = "Sent for Repair" if "repair" in old_cond.lower() else "Detached — Faulty Component"
+    old_comp.previous_location = set_code
+
+    # 2. Reassign replacement component cleanly to target computer set
+    prev_new_loc = new_comp.computer_set_code or (new_comp.laboratory.name if new_comp.laboratory else f"Lab {new_comp.lab_id}")
+    new_comp.parent_asset_id = target_set.id
+    new_comp.computer_set_code = set_code
+    new_comp.component_role = comp_role
+    new_comp.lab_id = target_set.lab_id
+    new_comp.previous_location = prev_new_loc
+    new_comp.location_in_lab = f"{target_set.location_in_lab or set_code} ({comp_role})"
+    new_comp.location_status = "Assigned to Laboratory"
+    new_comp.last_movement_at = datetime.utcnow()
+
+    # 3. Record immutable component replacement history
+    rep_row = ComponentReplacementHistory(
+        computer_set_id=target_set.id,
+        computer_set_code=set_code,
+        component_role=comp_role,
+        old_component_id=old_comp.id,
+        old_component_code=old_comp.asset_id,
+        old_component_name=old_comp.name,
+        old_component_new_condition=old_cond,
+        new_component_id=new_comp.id,
+        new_component_code=new_comp.asset_id,
+        new_component_name=new_comp.name,
+        source_set_code=source_set_code,
+        reason=payload.reason.strip(),
+        replaced_by_id=current_user.id,
+        replaced_at=datetime.utcnow(),
+    )
+    db.add(rep_row)
+
+    db.add(InventoryHistory(
+        asset_id=old_comp.id,
+        user_id=current_user.id,
+        action="Component Detached & Replaced",
+        previous_status="Working",
+        new_status=old_comp.status.value,
+        reason=f"Removed {old_comp.asset_id} from {set_code} (marked {old_cond}); replaced by {new_comp.asset_id}. {payload.reason.strip()}",
+    ))
+    db.add(InventoryHistory(
+        asset_id=new_comp.id,
+        user_id=current_user.id,
+        action="Component Assigned to Computer Set",
+        previous_status=prev_new_loc,
+        new_status=set_code,
+        reason=f"Transferred {new_comp.asset_id} from {source_set_code} to {set_code} as replacement for {old_comp.asset_id}. {payload.reason.strip()}",
+    ))
+    db.add(InventoryHistory(
+        asset_id=target_set.id,
+        user_id=current_user.id,
+        action="Computer Set Component Swapped",
+        reason=f"{comp_role} swapped: {old_comp.asset_id} ({old_cond}) -> {new_comp.asset_id} (from {source_set_code})",
+    ))
+    db.commit()
+    db.refresh(rep_row)
+
+    log_audit(
+        db,
+        "COMPUTER_SET_COMPONENT_REPLACEMENT",
+        "Asset",
+        str(target_set.id),
+        current_user,
+        details=f"Set {set_code} {comp_role}: replaced {old_comp.asset_id} ({old_cond}) with {new_comp.asset_id}",
+        asset_code=target_set.asset_id,
+        lab_name=target_set.laboratory.name if target_set.laboratory else f"Lab {target_set.lab_id}",
+    )
+
+    return {
+        "message": f"Component {comp_role} on {set_code} replaced cleanly ({old_comp.asset_id} -> {new_comp.asset_id}).",
+        "replacement": {
+            "id": rep_row.id,
+            "computer_set_code": rep_row.computer_set_code,
+            "component_role": rep_row.component_role,
+            "old_component_code": rep_row.old_component_code,
+            "new_component_code": rep_row.new_component_code,
+            "source_set_code": rep_row.source_set_code,
+            "replaced_at": rep_row.replaced_at.isoformat(),
+        },
     }

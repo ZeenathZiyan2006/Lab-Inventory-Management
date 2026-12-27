@@ -133,10 +133,25 @@ class Laboratory(Base):
     code = Column(String(50), nullable=False, unique=True)
     department_id = Column(Integer, ForeignKey("departments.id"), nullable=False)
     room_number = Column(String(50), nullable=False)
+    room_type = Column(String(40), default="Lab", nullable=False)  # Lab, Classroom, Facility
     description = Column(Text, nullable=True)
     qr_code = Column(String(255), unique=True, index=True)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+    # Lab Equipment Capacity (configurable unit avoids double-counting computer set components)
+    max_equipment_capacity = Column(Integer, default=60, nullable=False)
+    capacity_unit_type = Column(String(60), default="Computer Sets", nullable=False)  # Computer Sets, Individual Assets, All Units
+    capacity_updated_at = Column(DateTime, nullable=True)
+    capacity_updated_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+
+    # Student Seating Capacity
+    total_physical_seats = Column(Integer, default=60, nullable=False)
+    unusable_seats = Column(Integer, default=0, nullable=False)
+    occupied_seats = Column(Integer, default=0, nullable=False)
+    unusable_seats_reason = Column(Text, nullable=True)
+    seating_updated_at = Column(DateTime, nullable=True)
+    seating_updated_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
 
     department = relationship("Department", back_populates="laboratories")
     assigned_users = relationship("User", secondary=user_lab_access, back_populates="assigned_labs")
@@ -222,6 +237,13 @@ class Asset(Base):
     guarantee_end_date = Column(DateTime, nullable=True)
     guarantee_duration = Column(String(80), nullable=True)
     defect_count = Column(Integer, default=0, nullable=False)
+    tracking_type = Column(String(50), default="Individual Asset", nullable=False)  # Individual Asset, Bulk Item, Equipment, Consumable
+    expected_lifespan_years = Column(Float, nullable=True)
+    is_computer_set = Column(Boolean, default=False, nullable=False)
+    parent_asset_id = Column(Integer, ForeignKey("assets.id", ondelete="SET NULL"), nullable=True)
+    computer_set_code = Column(String(80), index=True, nullable=True)
+    component_role = Column(String(80), nullable=True)  # PC/CPU, Monitor, Keyboard, Mouse, Power Cable, Other Accessory
+    acquisition_source = Column(String(100), default="Existing College Inventory", nullable=True)  # Newly Purchased, Existing College Inventory, Transferred from Another Computer Set, Repaired and Returned, Other
 
     laboratory = relationship("Laboratory", back_populates="assets")
     department = relationship("Department")
@@ -313,6 +335,7 @@ class BulkInventory(Base):
     missing_quantity = Column(Integer, nullable=False, default=0)
     under_repair_quantity = Column(Integer, nullable=False, default=0)
     min_threshold = Column(Integer, nullable=False, default=5)
+    tracking_type = Column(String(50), default="Bulk Item", nullable=False)  # Bulk Item, Consumable
     qr_code = Column(String(255), unique=True, index=True, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -741,6 +764,9 @@ class AuditLog(Base):
     action = Column(String(100), nullable=False)
     entity_type = Column(String(80), nullable=False)
     entity_id = Column(String(80), nullable=True)
+    asset_code = Column(String(100), nullable=True)
+    lab_name = Column(String(150), nullable=True)
+    department_name = Column(String(150), nullable=True)
     details = Column(Text, nullable=True)
     ip_address = Column(String(50), nullable=True)
     timestamp = Column(DateTime, default=datetime.utcnow)
@@ -1122,3 +1148,302 @@ class EquipmentAllocationRecord(Base):
     laboratory = relationship("Laboratory")
     allocated_by = relationship("User", foreign_keys=[allocated_by_id])
     returned_by = relationship("User", foreign_keys=[returned_by_id])
+
+
+class ComponentReplacementHistory(Base):
+    """Preserves full component exchange history across Computer Sets (e.g., PC-001 mouse swap)."""
+    __tablename__ = "component_replacements"
+
+    id = Column(Integer, primary_key=True, index=True)
+    computer_set_id = Column(Integer, ForeignKey("assets.id", ondelete="SET NULL"), nullable=True)
+    computer_set_code = Column(String(80), index=True, nullable=False)
+    component_role = Column(String(80), nullable=False)
+    old_component_id = Column(Integer, ForeignKey("assets.id", ondelete="SET NULL"), nullable=True)
+    old_component_code = Column(String(100), nullable=False)
+    old_component_name = Column(String(150), nullable=True)
+    old_component_new_condition = Column(String(80), default="Damaged", nullable=False)
+    new_component_id = Column(Integer, ForeignKey("assets.id", ondelete="SET NULL"), nullable=True)
+    new_component_code = Column(String(100), nullable=False)
+    new_component_name = Column(String(150), nullable=True)
+    source_set_code = Column(String(80), nullable=True)
+    previous_set_code = Column(String(80), nullable=True)
+    new_set_code = Column(String(80), nullable=True)
+    replacement_source = Column(String(100), nullable=True)  # Newly Purchased, Existing College Inventory, Transferred from Another Computer Set, Repaired and Returned, Other
+    photo_url = Column(String(255), nullable=True)
+    approval_notes = Column(Text, nullable=True)
+    reason = Column(Text, nullable=False)
+    replaced_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    replaced_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    replaced_by = relationship("User", foreign_keys=[replaced_by_id])
+
+
+class OnlinePriceCheck(Base):
+    """Verifiable online marketplace product & INR price checks (never invented estimates)."""
+    __tablename__ = "online_price_checks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    search_query = Column(String(200), nullable=False)
+    product_name = Column(String(220), nullable=False)
+    manufacturer = Column(String(120), nullable=True)
+    source_platform = Column(String(80), nullable=False)  # Amazon India, Flipkart, Web Search
+    price_inr = Column(Float, nullable=True)
+    currency = Column(String(10), default="INR", nullable=False)
+    product_url = Column(String(500), nullable=False)
+    specs_summary = Column(Text, nullable=True)
+    warranty_info = Column(String(200), nullable=True)
+    is_live_verified = Column(Boolean, default=True, nullable=False)
+    linked_asset_id = Column(Integer, ForeignKey("assets.id", ondelete="SET NULL"), nullable=True)
+    checked_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    checked_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    checked_by = relationship("User", foreign_keys=[checked_by_id])
+
+
+class NetworkDeviceSession(Base):
+    """Centralized Server Room & Managed Campus Wi-Fi Device Session Registry."""
+    __tablename__ = "network_device_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    device_code = Column(String(80), unique=True, index=True, nullable=False)  # e.g., NET-PC-01, WIFI-DEV-101
+    device_name = Column(String(150), nullable=False)
+    device_type = Column(String(60), default="Lab Workstation", nullable=False)  # Lab Workstation, Wi-Fi Client, Access Point, Switch
+    connection_type = Column(String(40), default="Ethernet", nullable=False)  # Ethernet, Wi-Fi
+    mac_address = Column(String(60), nullable=True)
+    ip_address = Column(String(60), nullable=True)
+    asset_id = Column(Integer, ForeignKey("assets.id", ondelete="SET NULL"), nullable=True)
+    lab_id = Column(Integer, ForeignKey("laboratories.id", ondelete="SET NULL"), nullable=True)
+    account_identifier = Column(String(150), nullable=True)  # Roll No / Institutional Email
+    account_name = Column(String(150), nullable=True)
+    account_role = Column(String(60), default="Student", nullable=False)  # Student, Staff, Guest
+    ap_or_switch_name = Column(String(120), nullable=True)  # Managed AP / Firewall host
+    is_online = Column(Boolean, default=True, nullable=False)
+    bandwidth_mbps = Column(Float, default=0.0, nullable=False)
+    duration_minutes = Column(Integer, default=0, nullable=False)
+    current_activity = Column(String(200), nullable=True)
+    policy_status = Column(String(60), default="Compliant", nullable=False)  # Compliant, Violation Detected, Restricted
+    connected_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    last_seen_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    asset = relationship("Asset")
+    laboratory = relationship("Laboratory")
+
+
+class NetworkPolicyViolation(Base):
+    """Firewall / AP Policy Violation Incidents & Exam-Time Network Audits."""
+    __tablename__ = "network_policy_violations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    incident_code = Column(String(60), unique=True, index=True, nullable=False)
+    session_id = Column(Integer, ForeignKey("network_device_sessions.id", ondelete="SET NULL"), nullable=True)
+    device_code = Column(String(80), nullable=False)
+    device_name = Column(String(150), nullable=False)
+    ip_address = Column(String(60), nullable=True)
+    account_identifier = Column(String(150), nullable=True)
+    account_name = Column(String(150), nullable=True)
+    lab_id = Column(Integer, ForeignKey("laboratories.id", ondelete="SET NULL"), nullable=True)
+    violation_category = Column(String(100), nullable=False)  # Restricted Gaming, Prohibited Streaming, Exam Policy Breach, Unauthorized Access
+    detected_service_or_domain = Column(String(200), nullable=False)
+    severity = Column(String(40), default="High", nullable=False)  # Low, Medium, High, Critical
+    exam_mode_active = Column(Boolean, default=False, nullable=False)
+    bandwidth_mbps = Column(Float, nullable=True)
+    investigation_status = Column(String(60), default="Open Alert", nullable=False)  # Open Alert, Under Investigation, Resolved, Escalated
+    investigation_notes = Column(Text, nullable=True)
+    investigated_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    detected_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    resolved_at = Column(DateTime, nullable=True)
+
+    # AI-assisted evidence & scoring (advisory only, never auto-punitive)
+    source_of_evidence = Column(String(120), default="Network Policy Log", nullable=True)
+    detection_reason = Column(Text, nullable=True)
+    is_verified_event = Column(Boolean, default=False, nullable=False)
+    ai_confidence = Column(Float, nullable=True)
+    ai_explanation = Column(Text, nullable=True)
+    network_mode_at_event = Column(String(50), default="NORMAL_LAB", nullable=True)
+    resolution_decision = Column(String(100), nullable=True)
+
+    investigated_by = relationship("User", foreign_keys=[investigated_by_id])
+    laboratory = relationship("Laboratory")
+
+
+class NetworkPolicyConfig(Base):
+    """Managed College Network & Examination Restriction Policy State."""
+    __tablename__ = "network_policy_configs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    exam_mode_enabled = Column(Boolean, default=False, nullable=False)
+    exam_session_name = Column(String(150), nullable=True)
+    blocked_categories_json = Column(Text, nullable=False)  # JSON list of categories
+    firewall_source_note = Column(String(255), default="Managed College AP & Firewall Log Integration", nullable=False)
+    updated_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class MonitoringAgent(Base):
+    """Authorized endpoint monitoring agent credentials (hashed token only, never plaintext)."""
+    __tablename__ = "monitoring_agents"
+
+    id = Column(Integer, primary_key=True, index=True)
+    asset_id = Column(Integer, ForeignKey("assets.id", ondelete="CASCADE"), unique=True, index=True, nullable=False)
+    device_code = Column(String(80), unique=True, index=True, nullable=False)
+    token_hash = Column(String(255), nullable=False)
+    hostname = Column(String(150), nullable=True)
+    mac_address = Column(String(60), nullable=True)
+    agent_version = Column(String(40), default="1.0.0", nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
+    is_demo = Column(Boolean, default=False, nullable=False)
+    registered_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    last_heartbeat_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    asset = relationship("Asset")
+    registered_by = relationship("User")
+
+
+class ComputerHeartbeat(Base):
+    """Heartbeat logs received from authorized monitoring agents, SNMP, or clearly labeled demo source."""
+    __tablename__ = "computer_heartbeats"
+
+    id = Column(Integer, primary_key=True, index=True)
+    agent_id = Column(Integer, ForeignKey("monitoring_agents.id", ondelete="SET NULL"), nullable=True)
+    asset_id = Column(Integer, ForeignKey("assets.id", ondelete="CASCADE"), index=True, nullable=False)
+    ip_address = Column(String(60), nullable=True)
+    connection_state = Column(String(50), default="Connected", nullable=False)
+    logged_in_user_id = Column(String(150), nullable=True)
+    identity_verified = Column(Boolean, default=False, nullable=False)
+    source = Column(String(40), default="agent", nullable=False)  # agent, snmp, demo
+    received_at = Column(DateTime, default=datetime.utcnow, index=True, nullable=False)
+
+    agent = relationship("MonitoringAgent")
+    asset = relationship("Asset")
+
+
+class NetworkAuthenticationSession(Base):
+    """Verified or unverified user-to-computer network session history (defaults to 'Unknown User')."""
+    __tablename__ = "network_auth_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    asset_id = Column(Integer, ForeignKey("assets.id", ondelete="SET NULL"), index=True, nullable=True)
+    device_code = Column(String(80), index=True, nullable=False)
+    user_identifier = Column(String(150), default="Unknown User", nullable=False)
+    user_name = Column(String(150), default="Unknown User", nullable=False)
+    role_label = Column(String(60), default="Unknown", nullable=False)
+    auth_source = Column(String(60), default="Demo", nullable=False)  # RADIUS, Active Directory, OS-Agent, Demo
+    auth_status = Column(String(60), default="Connected", nullable=False)
+    lab_id = Column(Integer, ForeignKey("laboratories.id", ondelete="SET NULL"), nullable=True)
+    login_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    logout_at = Column(DateTime, nullable=True)
+    bytes_sent = Column(Float, default=0.0, nullable=False)
+    bytes_received = Column(Float, default=0.0, nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
+
+    asset = relationship("Asset")
+    laboratory = relationship("Laboratory")
+
+
+class NetworkModePolicy(Base):
+    """Per-laboratory 3-mode network policy (Normal Lab, Examination, Restricted/Offline)."""
+    __tablename__ = "network_mode_policies"
+
+    id = Column(Integer, primary_key=True, index=True)
+    lab_id = Column(Integer, ForeignKey("laboratories.id", ondelete="CASCADE"), unique=True, index=True, nullable=True)
+    mode = Column(String(40), default="NORMAL_LAB", nullable=False)  # NORMAL_LAB, EXAMINATION, RESTRICTED_OFFLINE
+    session_name = Column(String(150), default="Regular Academic Lab Schedule", nullable=False)
+    exam_start_at = Column(DateTime, nullable=True)
+    exam_end_at = Column(DateTime, nullable=True)
+    allowed_services_json = Column(Text, default='["Educational Websites", "College Email", "Programming Docs"]', nullable=False)
+    blocked_categories_json = Column(Text, default='["Gaming", "Streaming", "Social Media", "Unauthorized VPN"]', nullable=False)
+    heartbeat_interval_sec = Column(Integer, default=30, nullable=False)
+    offline_threshold_sec = Column(Integer, default=120, nullable=False)
+    adapter_mode = Column(String(40), default="demonstration", nullable=False)  # demonstration, read_only, live_enforced
+    enforcement_status = Column(String(80), default="Simulated (Demo Mode — Not Enforced on Firewall)", nullable=False)
+    last_error = Column(Text, nullable=True)
+    updated_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    laboratory = relationship("Laboratory")
+    updated_by = relationship("User")
+
+
+class NetworkAuditLog(Base):
+    """Append-oriented audit history for all network administration and enforcement actions."""
+    __tablename__ = "network_audit_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    user_email = Column(String(150), nullable=True)
+    action = Column(String(100), nullable=False, index=True)
+    target_type = Column(String(80), nullable=False)
+    target_id = Column(String(100), nullable=True)
+    lab_id = Column(Integer, ForeignKey("laboratories.id", ondelete="SET NULL"), nullable=True)
+    previous_value = Column(Text, nullable=True)
+    new_value = Column(Text, nullable=True)
+    result = Column(String(60), default="Success", nullable=False)
+    source_of_event = Column(String(100), default="Web Dashboard", nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True, nullable=False)
+
+    user = relationship("User")
+    laboratory = relationship("Laboratory")
+
+
+class ComponentEventLog(Base):
+    """Complete immutable lifecycle history for individual Computer Set components."""
+    __tablename__ = "component_event_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    component_id = Column(Integer, ForeignKey("assets.id", ondelete="CASCADE"), index=True, nullable=False)
+    component_code = Column(String(100), index=True, nullable=False)
+    event_type = Column(String(80), nullable=False)  # Created, Assigned, Removed, Transferred, Damaged, Repaired, Replaced
+    from_set_code = Column(String(80), nullable=True)
+    to_set_code = Column(String(80), nullable=True)
+    condition_before = Column(String(80), nullable=True)
+    condition_after = Column(String(80), nullable=True)
+    acquisition_source = Column(String(100), nullable=True)
+    reason = Column(Text, nullable=True)
+    repair_cost = Column(Float, nullable=True)
+    photo_url = Column(String(255), nullable=True)
+    performed_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True, nullable=False)
+
+    component = relationship("Asset", foreign_keys=[component_id])
+    performed_by = relationship("User")
+
+
+class LabCapacityHistory(Base):
+    """Audit trail for Lab Equipment Capacity and Student Seating Capacity edits."""
+    __tablename__ = "lab_capacity_history"
+
+    id = Column(Integer, primary_key=True, index=True)
+    lab_id = Column(Integer, ForeignKey("laboratories.id", ondelete="CASCADE"), index=True, nullable=False)
+    capacity_kind = Column(String(40), nullable=False)  # EQUIPMENT, SEATING
+    action = Column(String(100), nullable=False)
+    previous_value = Column(Text, nullable=True)
+    new_value = Column(Text, nullable=True)
+    reason = Column(Text, nullable=True)
+    changed_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    result = Column(String(60), default="Success", nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True, nullable=False)
+
+    laboratory = relationship("Laboratory")
+    changed_by = relationship("User")
+
+
+class LabEquipmentItemCapacity(Base):
+    """Per-equipment-type capacity tracker for a laboratory (e.g., Computers, Chairs, Fans, ACs)."""
+    __tablename__ = "lab_equipment_item_capacities"
+
+    id = Column(Integer, primary_key=True, index=True)
+    lab_id = Column(Integer, ForeignKey("laboratories.id", ondelete="CASCADE"), index=True, nullable=False)
+    equipment_name = Column(String(150), nullable=False)
+    category = Column(String(100), default="IT and Computing Assets", nullable=False)
+    max_count = Column(Integer, default=0, nullable=False)
+    used_count = Column(Integer, default=0, nullable=False)
+    location_place = Column(String(200), nullable=True)  # e.g., Row 1-4, Left Wall
+    condition_type = Column(String(60), default="New", nullable=False)  # New, Old, Mixed, Working, Needs Maintenance
+    notes = Column(Text, nullable=True)
+    updated_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    laboratory = relationship("Laboratory")
+    updated_by = relationship("User")

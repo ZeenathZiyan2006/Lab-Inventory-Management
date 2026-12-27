@@ -177,6 +177,26 @@ def get_me(current_user: User = Depends(get_current_user)):
         "assigned_labs": [lab.id for lab in current_user.assigned_labs]
     }
 
+
+@router.post("/logout")
+def logout_user(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Records explicit user logout event in immutable server activity records."""
+    client_ip = request.client.host if request.client else "unknown"
+    log_audit(
+        db,
+        "USER_LOGOUT",
+        "User",
+        str(current_user.id),
+        current_user,
+        details=f"User {current_user.full_name} ({current_user.email}) signed out",
+        ip_address=client_ip,
+    )
+    return {"message": "Logged out cleanly"}
+
 @router.put("/me", response_model=UserResponse)
 def update_me(
     payload: UserProfileUpdate,
@@ -203,3 +223,23 @@ def update_me(
         "created_at": current_user.created_at,
         "assigned_labs": [lab.id for lab in current_user.assigned_labs]
     }
+
+
+@router.post("/logout")
+def logout_user(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Records explicit user logout event in immutable server activity records."""
+    client_ip = request.client.host if request.client else "unknown"
+    log_audit(
+        db,
+        "USER_LOGOUT",
+        "User",
+        str(current_user.id),
+        current_user,
+        details=f"User {current_user.full_name} ({current_user.email}) signed out",
+        ip_address=client_ip,
+    )
+    return {"message": "Logged out cleanly"}

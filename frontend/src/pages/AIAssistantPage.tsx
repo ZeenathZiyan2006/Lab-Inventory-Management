@@ -123,7 +123,28 @@ const SAMPLE_QUERIES = [
 
 export const AIAssistantPage: React.FC = () => {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState<'assistant' | 'reorder' | 'forecast' | 'classifier' | 'models'>('assistant');
+  const [activeTab, setActiveTab] = useState<'assistant' | 'reorder' | 'forecast' | 'classifier' | 'failures' | 'repair-replace' | 'online-price' | 'models'>('assistant');
+
+  // New AI Modules State (Points 5, 8, 9, 10)
+  const [failureData, setFailureData] = useState<any>(null);
+  const [healthData, setHealthData] = useState<any>(null);
+  const [loadingFailures, setLoadingFailures] = useState(false);
+  const [reminderMsg, setReminderMsg] = useState<string | null>(null);
+
+  const [rrItemName, setRrItemName] = useState('Dell 24-inch IPS Monitor');
+  const [rrRepairCost, setRrRepairCost] = useState<number>(4000);
+  const [rrNewCost, setRrNewCost] = useState<number>(7000);
+  const [rrPrevCost, setRrPrevCost] = useState<number>(0);
+  const [rrAgeYears, setRrAgeYears] = useState<number>(2);
+  const [rrLifespanYears, setRrLifespanYears] = useState<number>(5);
+  const [rrFaultsCount, setRrFaultsCount] = useState<number>(0);
+  const [rrResult, setRrResult] = useState<any>(null);
+  const [rrLoading, setRrLoading] = useState(false);
+
+  const [priceQuery, setPriceQuery] = useState('Dell 24 inch FHD Monitor');
+  const [priceRepairCost, setPriceRepairCost] = useState<string>('4000');
+  const [priceResult, setPriceResult] = useState<any>(null);
+  const [priceLoading, setPriceLoading] = useState(false);
   
   // Model status state
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
@@ -171,6 +192,77 @@ export const AIAssistantPage: React.FC = () => {
       console.error('Failed to load AI model status:', err);
     } finally {
       setLoadingStatus(false);
+    }
+  };
+
+  const loadFailureAndHealthAnalysis = async () => {
+    setLoadingFailures(true);
+    setReminderMsg(null);
+    try {
+      const [failRes, healthRes] = await Promise.all([
+        apiRequest<any>('/ai/failure-analysis'),
+        apiRequest<any>('/ai/asset-health-analysis'),
+      ]);
+      setFailureData(failRes);
+      setHealthData(healthRes);
+    } catch (err) {
+      console.error('Failed to load AI failure/health analysis:', err);
+    } finally {
+      setLoadingFailures(false);
+    }
+  };
+
+  const handleDispatchReminders = async () => {
+    try {
+      const res = await apiRequest<any>('/ai/send-health-reminders', { method: 'POST' });
+      setReminderMsg(`Checked warranties & lifespans: dispatched ${res.reminders_dispatched} reminder(s) via notifications & email.`);
+      await loadFailureAndHealthAnalysis();
+    } catch (err: any) {
+      setReminderMsg(`Reminder dispatch note: ${err.message}`);
+    }
+  };
+
+  const handleRunRepairVsReplace = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRrLoading(true);
+    try {
+      const res = await apiRequest<any>('/ai/repair-vs-replace', {
+        method: 'POST',
+        body: JSON.stringify({
+          item_name: rrItemName.trim(),
+          estimated_repair_cost: Number(rrRepairCost),
+          new_equipment_cost: Number(rrNewCost),
+          previous_repair_expenses: Number(rrPrevCost),
+          age_years: Number(rrAgeYears),
+          expected_lifespan_years: Number(rrLifespanYears),
+          recurring_faults_count: Number(rrFaultsCount),
+        }),
+      });
+      setRrResult(res);
+    } catch (err: any) {
+      alert(err.message || 'Analysis failed');
+    } finally {
+      setRrLoading(false);
+    }
+  };
+
+  const handleRunOnlinePriceSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!priceQuery.trim()) return;
+    setPriceLoading(true);
+    try {
+      const res = await apiRequest<any>('/ai/online-price-compare', {
+        method: 'POST',
+        body: JSON.stringify({
+          query: priceQuery.trim(),
+          repair_cost_estimate: priceRepairCost !== '' ? Number(priceRepairCost) : undefined,
+        }),
+      });
+      setPriceResult(res);
+    } catch (err: any) {
+      alert(err.message || 'Price search failed');
+    } finally {
+      setPriceLoading(false);
     }
   };
 
@@ -361,6 +453,45 @@ export const AIAssistantPage: React.FC = () => {
         >
           <Sparkles className="h-4 w-4" />
           <span>Fault Classifier Sandbox</span>
+        </button>
+
+        <button
+          onClick={() => {
+            setActiveTab('failures');
+            loadFailureAndHealthAnalysis();
+          }}
+          className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl transition whitespace-nowrap ${
+            activeTab === 'failures'
+              ? 'bg-navy-900 text-white shadow'
+              : 'text-slate-600 hover:text-navy-900 hover:bg-slate-100'
+          }`}
+        >
+          <ShieldAlert className="h-4 w-4" />
+          <span>Failure &amp; Lifespan AI</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('repair-replace')}
+          className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl transition whitespace-nowrap ${
+            activeTab === 'repair-replace'
+              ? 'bg-navy-900 text-white shadow'
+              : 'text-slate-600 hover:text-navy-900 hover:bg-slate-100'
+          }`}
+        >
+          <Wrench className="h-4 w-4" />
+          <span>Repair vs Replace AI</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('online-price')}
+          className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl transition whitespace-nowrap ${
+            activeTab === 'online-price'
+              ? 'bg-navy-900 text-white shadow'
+              : 'text-slate-600 hover:text-navy-900 hover:bg-slate-100'
+          }`}
+        >
+          <Truck className="h-4 w-4" />
+          <span>Online Price Lookup (₹)</span>
         </button>
 
         <button
@@ -1089,6 +1220,255 @@ export const AIAssistantPage: React.FC = () => {
 
           </div>
 
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* TAB 6: AI EQUIPMENT FAILURE & LIFESPAN HEALTH ANALYSIS (Points 5 & 8) */}
+      {/* ========================================================================= */}
+      {activeTab === 'failures' && (
+        <div className="space-y-5">
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 flex flex-wrap justify-between items-center gap-3">
+            <div>
+              <h3 className="text-base font-bold text-navy-900">AI Equipment Failure, Warranty &amp; Lifespan Health Analysis</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {failureData?.plain_english_summary || 'Analyzes repeat failures, repair expenses, expiring warranties & end-of-lifespan hardware.'}
+              </p>
+            </div>
+            {['ADMIN', 'SERVER', 'HOD'].includes(user?.role || '') && (
+              <button
+                onClick={handleDispatchReminders}
+                className="px-4 py-2 bg-navy-900 hover:bg-navy-800 text-white rounded-xl text-xs font-bold"
+              >
+                Send Warranty &amp; Lifespan Reminders
+              </button>
+            )}
+          </div>
+
+          {reminderMsg && (
+            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs font-semibold text-emerald-800">
+              {reminderMsg}
+            </div>
+          )}
+
+          {loadingFailures ? (
+            <div className="p-10 text-center text-xs text-slate-500">Analyzing equipment defect &amp; lifespan history...</div>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="bg-white p-4 rounded-2xl border border-slate-200 space-y-2">
+                  <h4 className="font-bold text-sm text-navy-900">Warranties Expiring Within 30 Days ({healthData?.expiring_warranties_count ?? 0})</h4>
+                  {(healthData?.expiring_warranties || []).length === 0 ? (
+                    <div className="text-xs text-slate-500">No active warranties expiring within the next 30 days.</div>
+                  ) : (
+                    (healthData?.expiring_warranties || []).map((w: any) => (
+                      <div key={w.id} className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 text-xs">
+                        <div className="font-bold text-navy-900">{w.asset_id} — {w.name} ({w.days_remaining}d left)</div>
+                        <div className="text-[11px] text-slate-600">{w.suggestion}</div>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div className="bg-white p-4 rounded-2xl border border-slate-200 space-y-2">
+                  <h4 className="font-bold text-sm text-navy-900">End-of-Lifespan Hardware Alerts ({healthData?.end_of_lifespan_count ?? 0})</h4>
+                  {(healthData?.end_of_lifespan_alerts || []).length === 0 ? (
+                    <div className="text-xs text-slate-500">No assets have reached 80%+ of their expected lifespan yet.</div>
+                  ) : (
+                    (healthData?.end_of_lifespan_alerts || []).map((a: any) => (
+                      <div key={a.id} className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 text-xs">
+                        <div className="font-bold text-rose-700">{a.asset_id} — {a.name} ({a.lifespan_used_percent}% used)</div>
+                        <div className="text-[11px] text-slate-600">{a.ai_suggestion} &bull; Defects: {a.defect_count}</div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-3">
+                <h4 className="font-bold text-sm text-navy-900">Repeatedly Damaged &amp; High-Repair-Cost Equipment</h4>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200">
+                        <th className="py-2 px-3">Asset ID &amp; Name</th>
+                        <th className="py-2 px-3">Lab &amp; Category</th>
+                        <th className="py-2 px-3 text-center">Defects</th>
+                        <th className="py-2 px-3 text-right">Repair Spend (₹)</th>
+                        <th className="py-2 px-3">Warranty / Lifespan</th>
+                        <th className="py-2 px-3">AI Recommendation</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {(failureData?.frequent_failure_assets || []).map((f: any) => (
+                        <tr key={f.id}>
+                          <td className="py-2 px-3">
+                            <div className="font-mono font-bold text-cyan-700">{f.asset_id}</div>
+                            <div className="font-semibold text-slate-900">{f.name}</div>
+                          </td>
+                          <td className="py-2 px-3 text-[11px] text-slate-600">{f.lab_name} &bull; {f.category}</td>
+                          <td className="py-2 px-3 text-center font-bold text-rose-700">{f.defect_count}</td>
+                          <td className="py-2 px-3 text-right font-bold">₹{(f.previous_repair_expenses || 0).toLocaleString()}</td>
+                          <td className="py-2 px-3 text-[11px]">
+                            <div>Warranty: {f.warranty_status}</div>
+                            <div>{f.remaining_lifespan_years != null ? `Rem Life: ${f.remaining_lifespan_years}y` : 'Lifespan N/R'}</div>
+                          </td>
+                          <td className="py-2 px-3 text-[11px] max-w-xs">
+                            <div className="font-bold text-amber-700">{f.risk_level}</div>
+                            <div className="text-slate-600">{f.ai_recommendation}</div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* TAB 7: AI REPAIR VS REPLACE ADVISOR (Point 9) */}
+      {/* ========================================================================= */}
+      {activeTab === 'repair-replace' && (
+        <div className="bg-white p-6 rounded-2xl border border-slate-200 space-y-5">
+          <div>
+            <h3 className="text-base font-bold text-navy-900">AI Repair vs. Replace Decision Advisor</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Compares current repair quote &amp; prior expenses against new replacement cost, age, remaining lifespan &amp; fault frequency.
+            </p>
+          </div>
+          <form onSubmit={handleRunRepairVsReplace} className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div className="sm:col-span-3">
+              <label className="block font-semibold text-slate-700 mb-1">Equipment Name *</label>
+              <input type="text" required value={rrItemName} onChange={(e) => setRrItemName(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Estimated Repair Cost (₹)</label>
+              <input type="number" min="0" required value={rrRepairCost} onChange={(e) => setRrRepairCost(Number(e.target.value))} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">New Equipment Cost (₹)</label>
+              <input type="number" min="0" required value={rrNewCost} onChange={(e) => setRrNewCost(Number(e.target.value))} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Previous Repair Expenses (₹)</label>
+              <input type="number" min="0" value={rrPrevCost} onChange={(e) => setRrPrevCost(Number(e.target.value))} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Equipment Age (Years)</label>
+              <input type="number" step="0.5" min="0" value={rrAgeYears} onChange={(e) => setRrAgeYears(Number(e.target.value))} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Expected Lifespan (Years)</label>
+              <input type="number" step="0.5" min="1" value={rrLifespanYears} onChange={(e) => setRrLifespanYears(Number(e.target.value))} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Recurring Fault Count</label>
+              <input type="number" min="0" value={rrFaultsCount} onChange={(e) => setRrFaultsCount(Number(e.target.value))} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+            </div>
+            <div className="sm:col-span-3 flex justify-end">
+              <button type="submit" disabled={rrLoading} className="px-5 py-2 bg-navy-900 hover:bg-navy-800 text-white rounded-xl font-bold">
+                {rrLoading ? 'Analyzing...' : 'Analyze Repair vs Replace'}
+              </button>
+            </div>
+          </form>
+
+          {rrResult && (
+            <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2 text-xs">
+              <div className="flex justify-between items-center">
+                <span className="font-bold text-sm text-navy-900">AI Recommendation: <span className="text-cyan-700">{rrResult.recommendation}</span></span>
+                {rrResult.remaining_lifespan_years != null && (
+                  <span className="px-2.5 py-0.5 bg-slate-200 rounded-full text-[11px] font-bold">
+                    Remaining Life: {rrResult.remaining_lifespan_years} yrs
+                  </span>
+                )}
+              </div>
+              <p className="text-slate-700 leading-relaxed">{rrResult.explanation}</p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* TAB 8: ONLINE PURCHASING & VERIFIABLE PRICE COMPARISON (Point 10) */}
+      {/* ========================================================================= */}
+      {activeTab === 'online-price' && (
+        <div className="bg-white p-6 rounded-2xl border border-slate-200 space-y-5">
+          <div>
+            <h3 className="text-base font-bold text-navy-900">AI-Assisted Online Replacement Purchasing &amp; Price Lookup (₹)</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Searches live Amazon India &amp; Flipkart product listings in INR and compares against repair cost (never fabricates fake prices).
+            </p>
+          </div>
+          <form onSubmit={handleRunOnlinePriceSearch} className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs items-end">
+            <div className="sm:col-span-2">
+              <label className="block font-semibold text-slate-700 mb-1">Replacement Product Query *</label>
+              <input type="text" required value={priceQuery} onChange={(e) => setPriceQuery(e.target.value)} placeholder="e.g. Logitech B100 Optical Mouse or Dell 24 Monitor" className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Current Repair Cost (₹, Optional)</label>
+              <input type="number" min="0" value={priceRepairCost} onChange={(e) => setPriceRepairCost(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+            </div>
+            <button type="submit" disabled={priceLoading} className="px-4 py-2 bg-navy-900 hover:bg-navy-800 text-white rounded-xl font-bold">
+              {priceLoading ? 'Searching Live...' : 'Compare Online Prices'}
+            </button>
+          </form>
+
+          {priceResult && (
+            <div className="space-y-4 text-xs">
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
+                <div className="flex flex-wrap justify-between items-center gap-2">
+                  <span className="font-bold text-navy-900">Last Price-Check: {new Date(priceResult.last_checked_at).toLocaleString()}</span>
+                  {priceResult.cheapest_option && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">
+                      Cheapest Verified: ₹{priceResult.cheapest_option.price_inr.toLocaleString()} ({priceResult.cheapest_option.source_platform})
+                    </span>
+                  )}
+                </div>
+                <p className="text-slate-700">{priceResult.comparison_summary}</p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {(priceResult.direct_search_links || []).map((lnk: any) => (
+                    <a
+                      key={lnk.platform}
+                      href={lnk.search_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3 py-1 bg-cyan-950 text-cyan-300 border border-cyan-500/40 rounded-lg font-semibold hover:underline"
+                    >
+                      Open {lnk.platform} Search &rarr;
+                    </a>
+                  ))}
+                </div>
+              </div>
+
+              {priceResult.listings && priceResult.listings.length > 0 && (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200">
+                        <th className="py-2 px-3">Platform &amp; Mfr</th>
+                        <th className="py-2 px-3">Product &amp; Specs</th>
+                        <th className="py-2 px-3 text-right">Verified Price (₹)</th>
+                        <th className="py-2 px-3 text-right">Link</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {priceResult.listings.map((item: any, idx: number) => (
+                        <tr key={idx}>
+                          <td className="py-2 px-3 font-semibold">{item.source_platform}<div className="text-[10px] text-slate-500">{item.manufacturer}</div></td>
+                          <td className="py-2 px-3 max-w-md"><div className="font-bold">{item.product_name}</div><div className="text-[10px] text-slate-500">{item.specs_summary}</div></td>
+                          <td className="py-2 px-3 text-right font-bold text-emerald-700">{item.price_inr != null ? `₹${item.price_inr.toLocaleString()}` : 'See listing'}</td>
+                          <td className="py-2 px-3 text-right"><a href={item.product_url} target="_blank" rel="noreferrer" className="text-cyan-700 font-semibold hover:underline">View</a></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

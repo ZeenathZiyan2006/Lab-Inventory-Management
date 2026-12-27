@@ -93,6 +93,7 @@ class LaboratoryCreate(BaseModel):
     code: str
     department_id: int = 1
     room_number: str
+    room_type: Optional[str] = "Lab"
     description: Optional[str] = None
     assigned_instructor_ids: Optional[List[int]] = []
 
@@ -100,6 +101,7 @@ class LaboratoryUpdate(BaseModel):
     name: Optional[str] = None
     code: Optional[str] = None
     room_number: Optional[str] = None
+    room_type: Optional[str] = None
     description: Optional[str] = None
     assigned_instructor_ids: Optional[List[int]] = None
 
@@ -110,6 +112,7 @@ class LaboratoryResponse(BaseModel):
     department_id: int
     department_name: Optional[str] = None
     room_number: str
+    room_type: Optional[str] = "Lab"
     description: Optional[str] = None
     qr_code: Optional[str] = None
     is_active: bool
@@ -169,6 +172,12 @@ class AssetCreate(BaseModel):
     guarantee_start_date: Optional[datetime] = None
     guarantee_end_date: Optional[datetime] = None
     guarantee_duration: Optional[str] = None
+    tracking_type: Optional[str] = "Individual Asset"
+    expected_lifespan_years: Optional[float] = None
+    is_computer_set: Optional[bool] = False
+    parent_asset_id: Optional[int] = None
+    computer_set_code: Optional[str] = None
+    component_role: Optional[str] = None
 
     @field_validator("status", mode="before")
     @classmethod
@@ -222,6 +231,12 @@ class AssetUpdate(BaseModel):
     guarantee_start_date: Optional[datetime] = None
     guarantee_end_date: Optional[datetime] = None
     guarantee_duration: Optional[str] = None
+    tracking_type: Optional[str] = "Individual Asset"
+    expected_lifespan_years: Optional[float] = None
+    is_computer_set: Optional[bool] = False
+    parent_asset_id: Optional[int] = None
+    computer_set_code: Optional[str] = None
+    component_role: Optional[str] = None
 
     @field_validator("status", mode="before")
     @classmethod
@@ -324,6 +339,16 @@ class AssetResponse(BaseModel):
     remaining_guarantee_days: Optional[int] = None
     guarantee_expiring_soon: bool = False
     defect_count: int = 0
+    tracking_type: Optional[str] = "Individual Asset"
+    expected_lifespan_years: Optional[float] = None
+    age_years: Optional[float] = None
+    remaining_lifespan_years: Optional[float] = None
+    lifespan_status: Optional[str] = None
+    is_computer_set: bool = False
+    parent_asset_id: Optional[int] = None
+    computer_set_code: Optional[str] = None
+    component_role: Optional[str] = None
+    room_type: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -371,6 +396,8 @@ class AssetDetailResponse(AssetResponse):
     previous_repair_expenses: float = 0.0
     defect_history: List[Any] = []
     allocations: List[Any] = []
+    components: List[Any] = []
+    component_replacements: List[Any] = []
 
 class BulkInventoryCreate(BaseModel):
     name: str
@@ -383,11 +410,13 @@ class BulkInventoryCreate(BaseModel):
     missing_quantity: int = Field(default=0, ge=0)
     under_repair_quantity: int = Field(default=0, ge=0)
     min_threshold: int = Field(default=5, ge=0)
+    tracking_type: Optional[str] = "Bulk Item"
 
 class BulkInventoryUpdate(BaseModel):
     name: Optional[str] = None
     category: Optional[str] = None
     min_threshold: Optional[int] = None
+    tracking_type: Optional[str] = None
 
 class BulkInventoryAdjust(BaseModel):
     working_quantity: int = Field(ge=0)
@@ -403,6 +432,8 @@ class BulkInventoryResponse(BaseModel):
     department_id: int
     lab_id: int
     lab_name: Optional[str] = None
+    room_type: Optional[str] = None
+    tracking_type: Optional[str] = "Bulk Item"
     total_quantity: int
     working_quantity: int
     damaged_quantity: int
@@ -981,6 +1012,9 @@ class AuditLogResponse(BaseModel):
     action: str
     entity_type: str
     entity_id: Optional[str] = None
+    asset_code: Optional[str] = None
+    lab_name: Optional[str] = None
+    department_name: Optional[str] = None
     details: Optional[str] = None
     ip_address: Optional[str] = None
     timestamp: datetime
@@ -1436,4 +1470,246 @@ class EquipmentAllocationCreate(BaseModel):
 
 class EquipmentAllocationReturn(BaseModel):
     condition: Optional[str] = "Working"
+    notes: Optional[str] = None
+
+
+class ComponentReplaceRequest(BaseModel):
+    computer_set_id: int
+    old_component_id: int
+    new_component_id: int
+    old_component_condition: str = "Damaged"  # Damaged, Under Repair, Needs Maintenance
+    reason: str
+
+
+class ComputerSetCreate(BaseModel):
+    computer_set_code: str  # e.g. PC-001
+    set_name: Optional[str] = None
+    lab_id: int
+    department_id: int = 1
+    location_in_lab: Optional[str] = None
+    manufacturer: Optional[str] = None
+    purchase_date: Optional[datetime] = None
+    purchase_cost: Optional[float] = None
+    warranty_expiry: Optional[datetime] = None
+    expected_lifespan_years: Optional[float] = 5.0
+    component_roles: Optional[List[str]] = ["PC/CPU", "Monitor", "Keyboard", "Mouse", "Power Cable"]
+
+
+class QRQuickStatusUpdate(BaseModel):
+    identifier: str
+    condition: str  # Working, Damaged, Under Repair, Needs Maintenance
+    notes: Optional[str] = None
+
+
+class ItemClassifyRequest(BaseModel):
+    item_name: str
+    description: Optional[str] = None
+    lab_id: Optional[int] = None
+    location_name: Optional[str] = None
+    quantity: int = 1
+
+
+class RepairVsReplaceAIRequest(BaseModel):
+    asset_id: Optional[int] = None
+    item_name: Optional[str] = None
+    estimated_repair_cost: float = Field(ge=0)
+    new_equipment_cost: float = Field(ge=0)
+    previous_repair_expenses: Optional[float] = None
+    age_years: Optional[float] = None
+    expected_lifespan_years: Optional[float] = None
+    warranty_active: Optional[bool] = None
+    recurring_faults_count: Optional[int] = None
+
+
+class OnlinePriceCompareRequest(BaseModel):
+    query: str
+    asset_id: Optional[int] = None
+    repair_cost_estimate: Optional[float] = None
+
+
+class NetworkActivityIngest(BaseModel):
+    device_code: str
+    device_name: Optional[str] = None
+    device_type: Optional[str] = "Wi-Fi Client"
+    connection_type: Optional[str] = "Wi-Fi"
+    mac_address: Optional[str] = None
+    ip_address: Optional[str] = None
+    lab_id: Optional[int] = None
+    account_identifier: Optional[str] = None
+    account_name: Optional[str] = None
+    account_role: Optional[str] = "Student"
+    ap_or_switch_name: Optional[str] = "Managed Campus AP"
+    bandwidth_mbps: float = 12.5
+    duration_minutes: int = 15
+    accessed_service_or_domain: Optional[str] = "Academic Portal"
+
+
+class NetworkExamModeUpdate(BaseModel):
+    exam_mode_enabled: bool
+    exam_session_name: Optional[str] = None
+    blocked_categories: Optional[List[str]] = ["Gaming", "Streaming", "Social Media", "Unauthorized VPN"]
+
+
+class NetworkViolationInvestigate(BaseModel):
+    investigation_status: str  # Under Investigation, Resolved, Escalated
+    investigation_notes: str
+    resolution_decision: Optional[str] = None
+
+
+# --- Stage 2: Enhanced Network Monitoring & Access Control Schemas ---
+class MonitoringAgentRegisterRequest(BaseModel):
+    asset_id: int
+    hostname: Optional[str] = None
+    mac_address: Optional[str] = None
+    agent_version: Optional[str] = "1.0.0"
+    is_demo: bool = False
+
+
+class MonitoringAgentHeartbeatRequest(BaseModel):
+    device_code: str
+    ip_address: Optional[str] = None
+    connection_state: str = "Connected"
+    logged_in_user_id: Optional[str] = None
+    logged_in_user_name: Optional[str] = None
+    logged_in_role: Optional[str] = "Student"
+    identity_verified: bool = False
+    auth_source: Optional[str] = "OS-Agent"
+    bytes_sent: Optional[float] = 0.0
+    bytes_received: Optional[float] = 0.0
+
+
+class NetworkModeApplyRequest(BaseModel):
+    lab_id: Optional[int] = None  # None = Global Default
+    mode: str  # NORMAL_LAB, EXAMINATION, RESTRICTED_OFFLINE
+    session_name: Optional[str] = None
+    exam_start_at: Optional[datetime] = None
+    exam_end_at: Optional[datetime] = None
+    allowed_services: Optional[List[str]] = None
+    blocked_categories: Optional[List[str]] = None
+    heartbeat_interval_sec: Optional[int] = Field(default=30, ge=5, le=600)
+    offline_threshold_sec: Optional[int] = Field(default=120, ge=15, le=3600)
+    confirm_change: bool = True
+
+
+class NetworkIssueReportRequest(BaseModel):
+    lab_id: int
+    device_code: Optional[str] = None
+    title: str
+    description: str
+    severity: str = "Medium"
+
+
+# --- Module 1: Computer Set & Component-Level Management Schemas ---
+class ComputerSetComponentInput(BaseModel):
+    component_role: str  # CPU, Monitor, Keyboard, Mouse, Power Cable, Network Cable, Other Accessory
+    name: str
+    component_code: Optional[str] = None
+    serial_number: Optional[str] = None
+    brand: Optional[str] = None
+    model: Optional[str] = None
+    manufacturer: Optional[str] = None
+    purchase_date: Optional[datetime] = None
+    purchase_cost: Optional[float] = None
+    warranty_expiry: Optional[datetime] = None
+    condition: str = "Working"
+    acquisition_source: str = "Newly Purchased"
+
+
+class ComputerSetCreateRequest(BaseModel):
+    set_code: Optional[str] = None  # e.g., CS-001
+    set_name: str  # e.g., Computer Set 001
+    lab_id: int
+    location_in_lab: Optional[str] = None  # Row 1, Seat 1
+    manufacturer: Optional[str] = None
+    model: Optional[str] = None
+    purchase_date: Optional[datetime] = None
+    purchase_cost: Optional[float] = None
+    warranty_expiry: Optional[datetime] = None
+    expected_lifespan_years: Optional[float] = 5.0
+    components: List[ComputerSetComponentInput] = []
+
+
+class ComponentAddToSetRequest(BaseModel):
+    set_id: int
+    component_role: str
+    name: str
+    component_code: Optional[str] = None
+    serial_number: Optional[str] = None
+    brand: Optional[str] = None
+    model: Optional[str] = None
+    manufacturer: Optional[str] = None
+    purchase_date: Optional[datetime] = None
+    purchase_cost: Optional[float] = None
+    warranty_expiry: Optional[datetime] = None
+    condition: str = "Working"
+    acquisition_source: str = "Newly Purchased"
+    notes: Optional[str] = None
+
+
+class ComponentAssignOrTransferRequest(BaseModel):
+    component_id: int
+    target_set_id: Optional[int] = None  # None = remove / unassign to store
+    reason: str
+    acquisition_source: Optional[str] = None
+    condition: Optional[str] = None
+
+
+class ComponentDamageAndReplaceRequest(BaseModel):
+    computer_set_id: int
+    damaged_component_id: int
+    damage_reason: str
+    damage_description: str
+    new_damaged_condition: str = "Damaged"  # Damaged, Under Repair, Needs Maintenance, Disposed
+    photo_url: Optional[str] = None
+    replacement_source: str  # Newly Purchased, Existing College Inventory, Transferred from Another Computer Set, Repaired and Returned, Other
+    replacement_component_id: Optional[int] = None  # Existing component to swap in
+    # OR details for a newly purchased replacement component:
+    new_component_name: Optional[str] = None
+    new_component_code: Optional[str] = None
+    new_component_serial: Optional[str] = None
+    new_component_brand: Optional[str] = None
+    new_component_cost: Optional[float] = None
+    approval_notes: Optional[str] = None
+
+
+class ComponentRepairRecordRequest(BaseModel):
+    component_id: int
+    repair_notes: str
+    repair_cost: float = Field(default=0.0, ge=0)
+    condition_after_repair: str = "Working"
+    return_to_set_id: Optional[int] = None
+
+
+# --- Module 2 & 3: Lab Equipment Capacity & Student Seating Capacity Schemas ---
+class LabEquipmentCapacityUpdate(BaseModel):
+    max_equipment_capacity: int = Field(ge=0)
+    capacity_unit_type: str = "Computer Sets"  # Computer Sets, Individual Assets, All Units
+    reason: Optional[str] = "Capacity configuration update"
+
+
+class LabSeatingCapacityUpdate(BaseModel):
+    total_physical_seats: int = Field(ge=0)
+    unusable_seats: int = Field(ge=0)
+    occupied_seats: int = Field(ge=0)
+    unusable_seats_reason: Optional[str] = None
+    reason: Optional[str] = "Seating update"
+
+
+class LabEquipmentItemCapacityCreate(BaseModel):
+    equipment_name: str
+    category: str = "IT and Computing Assets"
+    max_count: int = Field(ge=0)
+    used_count: int = Field(ge=0)
+    location_place: Optional[str] = None
+    condition_type: str = "New"  # New, Old, Mixed, Working, Needs Maintenance
+    notes: Optional[str] = None
+
+
+class LabEquipmentItemCapacityUpdate(BaseModel):
+    equipment_name: Optional[str] = None
+    category: Optional[str] = None
+    max_count: Optional[int] = Field(default=None, ge=0)
+    used_count: Optional[int] = Field(default=None, ge=0)
+    location_place: Optional[str] = None
+    condition_type: Optional[str] = None
     notes: Optional[str] = None

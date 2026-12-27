@@ -35,6 +35,9 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
   const [scanResult, setScanResult] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [qrStatusUpdating, setQrStatusUpdating] = useState(false);
+  const [qrStatusNote, setQrStatusNote] = useState('');
+  const [qrStatusFeedback, setQrStatusFeedback] = useState<string | null>(null);
   const [cameraPermissionError, setCameraPermissionError] = useState<string | null>(null);
   const scannerRef = useRef<Html5QrcodeScanner | null>(null);
 
@@ -410,6 +413,66 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
                           </li>
                         ))}
                       </ul>
+                    </div>
+                  )}
+
+                  {/* Direct QR Condition Update (Point 6: Working / Damaged / Under Repair / Needs Maintenance) */}
+                  {(scanResult.can_edit || scanResult.can_report_fault) && (
+                    <div className="bg-[#050C1A] p-3 rounded-xl border border-cyan-500/30 space-y-2">
+                      <div className="text-[11px] font-bold text-cyan-300">
+                        Quick Condition Update (Logged with User ID & Timestamp)
+                      </div>
+                      {qrStatusFeedback && (
+                        <div className="p-2 bg-emerald-950/70 border border-emerald-400/40 rounded-lg text-[11px] text-emerald-200 font-semibold">
+                          {qrStatusFeedback}
+                        </div>
+                      )}
+                      <input
+                        type="text"
+                        value={qrStatusNote}
+                        onChange={(e) => setQrStatusNote(e.target.value)}
+                        placeholder="Optional observation notes before updating status..."
+                        className="w-full bg-[#081026] border border-cyan-500/30 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-100 placeholder-slate-400 focus:outline-none focus:border-cyan-400"
+                      />
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                        {(['Working', 'Damaged', 'Under Repair', 'Needs Maintenance'] as const).map((condOpt) => (
+                          <button
+                            key={condOpt}
+                            type="button"
+                            disabled={qrStatusUpdating}
+                            onClick={async () => {
+                              setQrStatusUpdating(true);
+                              setQrStatusFeedback(null);
+                              try {
+                                const updated = await apiRequest<any>('/qr/update-status', {
+                                  method: 'POST',
+                                  body: JSON.stringify({
+                                    identifier: scanResult.asset_id,
+                                    condition: condOpt,
+                                    notes: qrStatusNote.trim() || undefined,
+                                  }),
+                                });
+                                setScanResult(updated);
+                                setQrStatusNote('');
+                                setQrStatusFeedback(`Status updated to "${condOpt}" cleanly.`);
+                              } catch (err: any) {
+                                setError(err.message || 'Status update failed');
+                              } finally {
+                                setQrStatusUpdating(false);
+                              }
+                            }}
+                            className={`px-2 py-1.5 rounded-lg text-[10px] font-bold border transition ${
+                              condOpt === 'Working'
+                                ? 'bg-emerald-950/80 hover:bg-emerald-900 text-emerald-200 border-emerald-400/50'
+                                : condOpt === 'Damaged'
+                                  ? 'bg-rose-950/80 hover:bg-rose-900 text-rose-200 border-rose-400/50'
+                                  : 'bg-amber-950/80 hover:bg-amber-900 text-amber-200 border-amber-400/50'
+                            }`}
+                          >
+                            {condOpt}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   )}
 

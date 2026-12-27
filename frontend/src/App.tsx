@@ -22,6 +22,8 @@ import { AIAssistantPage } from './pages/AIAssistantPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { UsersPage } from './pages/UsersPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
+import { NetworkMonitorPage } from './pages/NetworkMonitorPage';
+import { ComputerSetsPage } from './pages/ComputerSetsPage';
 import { LogoutThankYouScreen } from './components/LogoutThankYouScreen';
 import { WelcomeScreen } from './components/WelcomeScreen';
 
@@ -105,6 +107,8 @@ export const App: React.FC = () => {
         return <LabsPage />;
       case 'inventory':
         return <InventoryPage />;
+      case 'computer_sets':
+        return <ComputerSetsPage />;
       case 'faults':
         return (
           <FaultsPage
@@ -128,6 +132,8 @@ export const App: React.FC = () => {
         return <ReportsPage />;
       case 'users':
         return <UsersPage />;
+      case 'network':
+        return <NetworkMonitorPage />;
       case 'audit':
         return <AuditLogsPage />;
       default:

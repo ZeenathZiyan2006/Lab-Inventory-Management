@@ -9,7 +9,10 @@ def log_audit(
     entity_id: Optional[str] = None,
     user: Optional[User] = None,
     details: Optional[str] = None,
-    ip_address: Optional[str] = None
+    ip_address: Optional[str] = None,
+    asset_code: Optional[str] = None,
+    lab_name: Optional[str] = None,
+    department_name: Optional[str] = None,
 ):
     audit = AuditLog(
         user_id=user.id if user else None,
@@ -17,6 +20,9 @@ def log_audit(
         action=action,
         entity_type=entity_type,
         entity_id=str(entity_id) if entity_id is not None else None,
+        asset_code=asset_code,
+        lab_name=lab_name,
+        department_name=department_name,
         details=details,
         ip_address=ip_address
     )

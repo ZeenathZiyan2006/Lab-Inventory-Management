@@ -15,11 +15,24 @@ from app.schemas.ai import (
     DemandForecastItem, ReorderRecommendationItem,
     AIModelStatusResponse
 )
+from app.schemas.schemas import (
+    ItemClassifyRequest,
+    RepairVsReplaceAIRequest,
+    OnlinePriceCompareRequest,
+)
 from app.ai.fault_classifier import classify_fault_text
 from app.ai.inventory_assistant import process_assistant_query
 from app.ai.demand_forecasting import compute_inventory_demand_forecast
 from app.ai.reorder_recommendations import generate_reorder_recommendations
 from app.ai.model_registry import registry
+from app.ai.smart_analytics import (
+    classify_inventory_item,
+    generate_plain_english_inventory_report,
+    analyze_equipment_failures,
+    analyze_repair_vs_replace,
+    analyze_warranty_and_lifespan_health,
+    compare_online_prices,
+)
 
 router = APIRouter(prefix="/ai", tags=["AI Modules"])
 
@@ -100,3 +113,90 @@ def model_status_endpoint(
     Returns live health, versioning, evaluation metrics, and data sufficiency status for all AI modules.
     """
     return registry.get_status()
+
+
+@router.post("/classify-item")
+def classify_inventory_item_endpoint(
+    payload: ItemClassifyRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Point 1 & 2: Suggests standard category, tracking type (Individual/Bulk/Equipment/Consumable), and Lab/Classroom classification."""
+    loc_name = payload.location_name
+    if not loc_name and payload.lab_id:
+        lab = db.query(Laboratory).filter(Laboratory.id == payload.lab_id).first()
+        if lab:
+            loc_name = f"{lab.name} {lab.code} {getattr(lab, 'room_type', '')}"
+    return classify_inventory_item(payload.item_name, payload.description, loc_name, payload.quantity)
+
+
+@router.get("/inventory-report")
+def get_ai_inventory_report(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Point 7: Plain-English inventory summary across Labs, Classrooms, Departments & Categories."""
+    if current_user.role == UserRole.EXTERNAL_HOD:
+        raise HTTPException(status_code=403, detail="External HOD access is restricted to External Lab Exchange")
+    return generate_plain_english_inventory_report(db, current_user)
+
+
+@router.get("/failure-analysis")
+def get_ai_failure_analysis(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Point 8: Identifies repeated equipment failures, repair spend, warranty status & lifespan risk."""
+    if current_user.role == UserRole.EXTERNAL_HOD:
+        raise HTTPException(status_code=403, detail="External HOD access is restricted to External Lab Exchange")
+    return analyze_equipment_failures(db, current_user)
+
+
+@router.post("/repair-vs-replace")
+def post_ai_repair_vs_replace(
+    payload: RepairVsReplaceAIRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Point 9: AI-explained Repair vs. Replace analysis using actual cost, age, lifespan & prior repairs."""
+    return analyze_repair_vs_replace(db, payload.model_dump())
+
+
+@router.get("/asset-health-analysis")
+def get_warranty_lifespan_health(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Point 5: Identifies approaching warranty expiries & end-of-lifespan assets across all categories."""
+    if current_user.role == UserRole.EXTERNAL_HOD:
+        raise HTTPException(status_code=403, detail="External HOD access is restricted to External Lab Exchange")
+    return analyze_warranty_and_lifespan_health(db, current_user, trigger_reminders=False)
+
+
+@router.post("/send-health-reminders")
+def trigger_warranty_lifespan_reminders(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Point 5 & 13: Dispatches automated email & popup alerts for expiring warranties and aging equipment."""
+    if current_user.role not in [UserRole.ADMIN, UserRole.SERVER, UserRole.HOD]:
+        raise HTTPException(status_code=403, detail="Only Server, HOD, or Admin can dispatch system-wide warranty/lifespan reminders.")
+    return analyze_warranty_and_lifespan_health(db, current_user, trigger_reminders=True)
+
+
+@router.post("/online-price-compare")
+def post_online_price_compare(
+    payload: OnlinePriceCompareRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Point 10: Performs verifiable online price search (Amazon India / Flipkart) in INR and compares against repair cost."""
+    if current_user.role not in [UserRole.SERVER, UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL]:
+        raise HTTPException(status_code=403, detail="Authorized roles only: Server, HOD, Principal, or Admin.")
+    return compare_online_prices(
+        db=db,
+        query_text=payload.query,
+        user=current_user,
+        repair_cost_estimate=payload.repair_cost_estimate,
+        asset_id=payload.asset_id,
+    )

@@ -61,6 +61,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
+    if (getAuthToken()) {
+      apiRequest('/auth/logout', { method: 'POST' }).catch(() => {});
+    }
     clearAuthToken();
     setToken(null);
     setUser(null);
