@@ -56,6 +56,8 @@ export const LabCapacityPanel: React.FC<LabCapacityPanelProps> = ({ labs }) => {
   }, [labs]);
 
   useEffect(() => {
+    setEqMsg(null);
+    setSeatMsg(null);
     loadCap(selectedLabId);
   }, [selectedLabId]);
 
@@ -120,18 +122,32 @@ export const LabCapacityPanel: React.FC<LabCapacityPanelProps> = ({ labs }) => {
   const liveSeatPct = liveUsable > 0 ? Math.round((Number(occupiedSeats || 0) / liveUsable) * 1000) / 10 : 0;
 
   return (
-    <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-bold text-slate-900">Lab Equipment &amp; Student Seating Capacity</h3>
-          <p className="text-xs text-slate-500">Configurable equipment counting avoids double-counting Computer Set components.</p>
+    <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
+        <div className="flex items-start gap-3">
+          <div className="p-2.5 rounded-xl bg-cyan-950 border border-cyan-500/40 text-cyan-300 shrink-0">
+            <Box className="h-5 w-5" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-base font-bold text-slate-900">Lab Equipment &amp; Student Seating Capacity</h3>
+              {cap?.lab_code && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-50 text-cyan-800 border border-cyan-200">
+                  {cap.lab_code}
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Centralized capacity planning, seating availability, and per-item tracking for every laboratory.
+            </p>
+          </div>
         </div>
         <div className="flex items-center gap-2 text-xs">
-          <select value={selectedLabId} onChange={(e) => setSelectedLabId(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-xl bg-white">
+          <select value={selectedLabId} onChange={(e) => setSelectedLabId(e.target.value)} className="px-3 py-2 border border-slate-300 rounded-xl bg-white font-medium text-slate-800">
             {labs.map((l) => <option key={l.id} value={String(l.id)}>{l.name} ({l.code})</option>)}
           </select>
-          <button onClick={() => loadCap(selectedLabId)} className="p-2 bg-slate-100 rounded-xl text-slate-700">
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <button type="button" onClick={() => loadCap(selectedLabId)} title="Refresh capacity data" className="p-2 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-700 transition">
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>
@@ -139,10 +155,21 @@ export const LabCapacityPanel: React.FC<LabCapacityPanelProps> = ({ labs }) => {
       {eq && st && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Equipment Capacity Card */}
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-900 flex items-center gap-1.5"><Box className="h-4 w-4 text-cyan-600" /> Equipment Capacity</span>
-              <span className="text-[11px] font-semibold text-slate-600">{eq.capacity_unit_type}</span>
+          <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><Box className="h-4 w-4 text-cyan-600" /> Equipment Capacity</span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">{eq.capacity_unit_type}</span>
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                  liveEqOver > 0
+                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                    : liveEqPct >= 85
+                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                }`}>
+                  {liveEqOver > 0 ? 'Over Limit' : liveEqPct >= 85 ? 'Nearly Full' : 'Optimal'}
+                </span>
+              </div>
             </div>
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="bg-white p-2 rounded-lg border"><span className="block text-[10px] text-slate-500">Max</span><strong className="text-base">{canEditEquipmentCap ? maxCap : eq.max_equipment_capacity}</strong></div>
@@ -196,16 +223,30 @@ export const LabCapacityPanel: React.FC<LabCapacityPanelProps> = ({ labs }) => {
           </div>
 
           {/* Student Seating Capacity Card */}
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-900 flex items-center gap-1.5"><Users className="h-4 w-4 text-emerald-600" /> Student Seating Capacity</span>
-              <span className="text-[11px] font-semibold text-slate-600">{st.utilization_percent}% used</span>
+          <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><Users className="h-4 w-4 text-emerald-600" /> Student Seating Capacity</span>
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                liveSeatInvalid
+                  ? 'bg-rose-50 text-rose-700 border-rose-200'
+                  : liveSeatPct >= 90
+                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                  : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              }`}>
+                {liveSeatInvalid ? 'Check Values' : `${canEditSeating ? liveSeatPct : st.utilization_percent}% Occupied`}
+              </span>
             </div>
             <div className="grid grid-cols-4 gap-1.5 text-center">
               <div className="bg-white p-2 rounded-lg border"><span className="block text-[10px] text-slate-500">Total</span><strong className="text-sm">{canEditSeating ? totalSeats : st.total_physical_seats}</strong></div>
               <div className="bg-white p-2 rounded-lg border"><span className="block text-[10px] text-rose-600">Unusable</span><strong className="text-sm text-rose-600">{canEditSeating ? unusableSeats : st.unusable_seats}</strong></div>
               <div className="bg-white p-2 rounded-lg border"><span className="block text-[10px] text-indigo-600">Occupied</span><strong className="text-sm text-indigo-600">{canEditSeating ? occupiedSeats : st.occupied_seats}</strong></div>
               <div className="bg-white p-2 rounded-lg border"><span className="block text-[10px] text-emerald-600">Available</span><strong className={`text-sm ${liveSeatInvalid ? 'text-rose-600' : 'text-emerald-600'}`}>{canEditSeating ? liveAvailable : st.available_seats}</strong></div>
+            </div>
+            <div className="w-full bg-slate-200 h-2.5 rounded-full overflow-hidden">
+              <div
+                className={`h-full transition-all ${liveSeatInvalid || liveSeatPct >= 90 ? 'bg-rose-500' : liveSeatPct >= 75 ? 'bg-amber-500' : 'bg-emerald-600'}`}
+                style={{ width: `${Math.min(100, canEditSeating ? liveSeatPct : st.utilization_percent)}%` }}
+              />
             </div>
             {canEditSeating && liveSeatInvalid && (
               <div className="flex items-center gap-1.5 text-rose-800 bg-rose-50 p-2 rounded-lg border border-rose-200 text-[11px]">

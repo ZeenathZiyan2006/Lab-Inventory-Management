@@ -36,6 +36,7 @@ export const LabEquipmentTracker: React.FC<LabEquipmentTrackerProps> = ({
   // Add / Edit form state
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [name, setName] = useState('');
   const [category, setCategory] = useState(CATEGORIES[0]);
   const [maxCount, setMaxCount] = useState(30);
@@ -121,9 +122,9 @@ export const LabEquipmentTracker: React.FC<LabEquipmentTrackerProps> = ({
   };
 
   const handleDelete = async (item: any) => {
-    if (!confirm(`Remove "${item.equipment_name}" from ${labName}?`)) return;
     try {
       await apiRequest(`/labs/${labId}/equipment-tracker/${item.id}`, { method: 'DELETE' });
+      setConfirmDeleteId(null);
       setMsg({ type: 'ok', text: `Removed "${item.equipment_name}".` });
       await loadItems();
       onChanged?.();
@@ -131,6 +132,15 @@ export const LabEquipmentTracker: React.FC<LabEquipmentTrackerProps> = ({
       setMsg({ type: 'err', text: err.message || 'Failed to delete item' });
     }
   };
+
+  const PRESETS = [
+    { label: 'Computer', category: 'IT and Computing Assets', place: 'Row 1–4' },
+    { label: 'Chair', category: 'Furniture and Fixtures', place: 'Workstations' },
+    { label: 'Desk', category: 'Furniture and Fixtures', place: 'Row 1–4' },
+    { label: 'AC', category: 'Electrical and Electronic Assets', place: 'Wall Mount' },
+    { label: 'Ceiling Fan', category: 'Electrical and Electronic Assets', place: 'Ceiling' },
+    { label: 'Arduino Kit', category: 'Laboratory Equipment', place: 'Storage Rack' },
+  ];
 
   const filtered = items.filter((it) => {
     if (catFilter && it.category !== catFilter) return false;
@@ -228,6 +238,25 @@ export const LabEquipmentTracker: React.FC<LabEquipmentTrackerProps> = ({
 
       {showForm && canEdit && (
         <form onSubmit={handleSave} className="p-4 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+          {!editingId && (
+            <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap items-center gap-1.5 pb-2 border-b border-slate-200">
+              <span className="text-[10px] font-semibold text-slate-500 mr-1">Quick Fill:</span>
+              {PRESETS.map((p) => (
+                <button
+                  key={p.label}
+                  type="button"
+                  onClick={() => {
+                    setName(p.label);
+                    setCategory(p.category);
+                    setLocationPlace(p.place);
+                  }}
+                  className="px-2 py-0.5 rounded-full bg-white border border-slate-300 hover:border-cyan-500 text-slate-700 text-[10px] font-semibold transition"
+                >
+                  + {p.label}
+                </button>
+              ))}
+            </div>
+          )}
           <div>
             <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">Equipment Name</label>
             <input required type="text" placeholder="e.g., Computers, Chairs, AC" value={name} onChange={(e) => setName(e.target.value)} className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white" />
@@ -307,6 +336,15 @@ export const LabEquipmentTracker: React.FC<LabEquipmentTrackerProps> = ({
           <option value="">All Categories</option>
           {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
+        {(search || catFilter) && (
+          <button
+            type="button"
+            onClick={() => { setSearch(''); setCatFilter(''); }}
+            className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold"
+          >
+            Clear Filters
+          </button>
+        )}
       </div>
 
       {/* Table */}
@@ -340,8 +378,16 @@ export const LabEquipmentTracker: React.FC<LabEquipmentTrackerProps> = ({
                   <td className="py-2 px-3 font-semibold">{it.max_count}</td>
                   <td className="py-2 px-3 font-semibold text-indigo-700">{it.used_count}</td>
                   <td className={`py-2 px-3 font-bold ${it.over_count > 0 ? 'text-rose-600' : it.utilization_percent >= 85 ? 'text-amber-600' : 'text-emerald-700'}`}>
-                    {it.remaining_count}
-                    {it.over_count > 0 && <span className="block text-[10px] font-semibold text-rose-600">+{it.over_count} over</span>}
+                    <div>
+                      {it.remaining_count}
+                      {it.over_count > 0 && <span className="ml-1 text-[10px] font-semibold text-rose-600">(+{it.over_count} over)</span>}
+                    </div>
+                    <div className="w-20 bg-slate-200 h-1.5 rounded-full overflow-hidden mt-1">
+                      <div
+                        className={`h-full ${it.over_count > 0 ? 'bg-rose-500' : it.utilization_percent >= 85 ? 'bg-amber-500' : 'bg-emerald-600'}`}
+                        style={{ width: `${Math.min(100, it.utilization_percent || 0)}%` }}
+                      />
+                    </div>
                   </td>
                   <td className="py-2 px-3 text-slate-700">{it.lab_code}{it.location_place ? ` · ${it.location_place}` : ''}</td>
                   <td className="py-2 px-3">
@@ -351,12 +397,25 @@ export const LabEquipmentTracker: React.FC<LabEquipmentTrackerProps> = ({
                   </td>
                   {canEdit && (
                     <td className="py-2 px-3 text-right whitespace-nowrap space-x-1">
-                      <button type="button" onClick={() => openEdit(it)} className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 inline-flex items-center gap-1 font-semibold">
-                        <Edit3 className="h-3 w-3" /> Edit
-                      </button>
-                      <button type="button" onClick={() => handleDelete(it)} className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center gap-1 font-semibold">
-                        <Trash2 className="h-3 w-3" />
-                      </button>
+                      {confirmDeleteId === it.id ? (
+                        <span className="inline-flex items-center gap-1">
+                          <button type="button" onClick={() => handleDelete(it)} className="px-2 py-1 rounded-lg bg-rose-600 text-white font-bold text-[10px]">
+                            Confirm Delete
+                          </button>
+                          <button type="button" onClick={() => setConfirmDeleteId(null)} className="px-2 py-1 rounded-lg bg-slate-200 text-slate-700 font-semibold text-[10px]">
+                            No
+                          </button>
+                        </span>
+                      ) : (
+                        <>
+                          <button type="button" onClick={() => openEdit(it)} className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 inline-flex items-center gap-1 font-semibold">
+                            <Edit3 className="h-3 w-3" /> Edit
+                          </button>
+                          <button type="button" onClick={() => setConfirmDeleteId(it.id)} className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center gap-1 font-semibold" title="Remove item">
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </>
+                      )}
                     </td>
                   )}
                 </tr>
