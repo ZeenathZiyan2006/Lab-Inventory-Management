@@ -19,6 +19,10 @@ import {
   Eye,
   ShoppingCart,
   Edit2,
+  MapPin,
+  Clock,
+  User as UserIcon,
+  Calendar,
 } from 'lucide-react';
 
 interface AssetRef {
@@ -1765,23 +1769,114 @@ export const LifecyclePage: React.FC = () => {
 
       {/* MODAL: CHRONOLOGICAL EQUIPMENT TIMELINE */}
       {timelineData && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-xl w-full overflow-hidden border border-slate-200 max-h-[85vh] flex flex-col">
-            <div className="bg-navy-900 text-white p-4 flex justify-between items-center">
-              <h3 className="font-semibold text-sm">Chronological Timeline: {timelineData.asset_code} ({timelineData.asset_name})</h3>
-              <button onClick={() => setTimelineData(null)}><X className="h-5 w-5" /></button>
-            </div>
-            <div className="p-5 overflow-y-auto space-y-2.5 text-xs">
-              {(timelineData.events || []).map((ev: any, idx: number) => (
-                <div key={idx} className="p-3 bg-slate-50 rounded-xl border border-slate-200">
-                  <div className="flex justify-between font-bold text-navy-900">
-                    <span>[{ev.category}] {ev.title}</span>
-                    <span className="text-[10px] text-slate-400">{ev.timestamp ? new Date(ev.timestamp).toLocaleString() : ''}</span>
-                  </div>
-                  <div className="text-slate-700 mt-1">{ev.details}</div>
-                  <div className="text-[10px] text-slate-500 mt-0.5">By {ev.actor}</div>
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setTimelineData(null)}
+        >
+          <div
+            className="w-full max-w-3xl max-h-[85vh] flex flex-col rounded-2xl border border-slate-700/80 bg-[#0B1221] text-white shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#0E1729] border-b border-slate-800 px-5 py-4 flex justify-between items-center">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="p-2 rounded-xl bg-blue-500/15 border border-blue-400/30 text-sky-300 shrink-0">
+                  <History className="h-4 w-4" />
                 </div>
-              ))}
+                <div className="min-w-0">
+                  <h3 className="font-bold text-sm text-white truncate">
+                    Chronological Timeline: {timelineData.asset_code} ({timelineData.asset_name})
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    Complete recorded lifecycle history ({(timelineData.events || []).length} events)
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTimelineData(null)}
+                className="text-slate-400 hover:text-white p-1 rounded-lg shrink-0"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-3.5 text-xs">
+              {(timelineData.events || []).length === 0 ? (
+                <div className="py-10 text-center text-slate-400">
+                  No timeline events recorded yet for this asset.
+                </div>
+              ) : (
+                (timelineData.events || []).map((ev: any, idx: number) => {
+                  const cat = String(ev.category || 'Event');
+                  const catLow = cat.toLowerCase();
+                  const isPurchase = catLow.includes('purchase');
+                  const isMovement = catLow.includes('movement') || catLow.includes('repair') || catLow.includes('service');
+
+                  const iconWrapClass = isPurchase
+                    ? 'bg-violet-500/20 border-violet-400/40 text-violet-300 shadow-[0_0_14px_rgba(167,139,250,0.3)]'
+                    : isMovement
+                    ? 'bg-blue-500/20 border-sky-400/45 text-sky-300 shadow-[0_0_14px_rgba(56,189,248,0.3)]'
+                    : 'bg-cyan-500/20 border-cyan-400/40 text-cyan-300 shadow-[0_0_14px_rgba(34,211,238,0.25)]';
+
+                  const badgeClass = isPurchase
+                    ? 'bg-violet-500/20 border-violet-400/40 text-violet-200'
+                    : isMovement
+                    ? 'bg-blue-500/20 border-blue-400/40 text-sky-200'
+                    : 'bg-cyan-500/20 border-cyan-400/40 text-cyan-200';
+
+                  const detailParts = String(ev.details || '').split('|').map((s) => s.trim()).filter(Boolean);
+
+                  return (
+                    <div
+                      key={idx}
+                      className="rounded-2xl border border-slate-700/75 bg-[#111B30] hover:border-sky-500/40 transition p-4 flex flex-col sm:flex-row sm:items-center gap-4"
+                    >
+                      <div className="flex items-start gap-3.5 flex-1 min-w-0">
+                        <div className={`h-11 w-11 rounded-full border flex items-center justify-center shrink-0 ${iconWrapClass}`}>
+                          {isPurchase ? (
+                            <ShoppingCart className="h-5 w-5" />
+                          ) : isMovement ? (
+                            <Wrench className="h-5 w-5" />
+                          ) : (
+                            <History className="h-5 w-5" />
+                          )}
+                        </div>
+                        <div className="min-w-0 space-y-1.5 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${badgeClass}`}>
+                              {cat}
+                            </span>
+                            <span className="font-bold text-sm text-white">{ev.title}</span>
+                          </div>
+                          {detailParts.length > 0 && (
+                            <div className="space-y-1 text-[11px] text-slate-300">
+                              {detailParts.map((part, pIdx) => (
+                                <div key={pIdx} className="flex items-center gap-1.5">
+                                  {pIdx === 0 ? (
+                                    <MapPin className="h-3.5 w-3.5 text-sky-400 shrink-0" />
+                                  ) : (
+                                    <Clock className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                                  )}
+                                  <span>{part}</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          <div className="flex items-center gap-1.5 text-[11px] text-slate-400 pt-0.5">
+                            <UserIcon className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                            <span>By: <strong className="text-slate-200">{ev.actor || 'System'}</strong></span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="sm:border-l sm:border-slate-700/70 sm:pl-4 sm:min-w-[165px] flex items-center gap-1.5 text-[11px] text-slate-300 shrink-0">
+                        <Calendar className="h-3.5 w-3.5 text-sky-400 shrink-0" />
+                        <span>{ev.timestamp ? new Date(ev.timestamp).toLocaleString() : '—'}</span>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>
