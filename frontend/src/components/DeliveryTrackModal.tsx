@@ -9,6 +9,7 @@ import {
   FileText,
   Edit3,
   ArrowLeft,
+  Clock,
 } from 'lucide-react';
 
 interface DeliveryTrackModalProps {
@@ -30,7 +31,7 @@ interface DeliveryTrackModalProps {
   setTrkUrl: (v: string) => void;
   trkNotes: string;
   setTrkNotes: (v: string) => void;
-  onSave: () => Promise<void>;
+  onSave: (stageOverride?: string) => Promise<void>;
   onClose: () => void;
 }
 
@@ -110,6 +111,25 @@ export const DeliveryTrackModal: React.FC<DeliveryTrackModalProps> = ({
 
   const currentStatus = trkDeliveryStatus || request.delivery_status || 'Order Placed';
   const activeIdx = getActiveStepIndex(currentStatus);
+  const allCompleted = ['Installed', 'Assigned to Laboratory', 'Inspection Completed'].includes(currentStatus) || request.status === 'Received' || request.status === 'Completed';
+
+  const STAGE_SEQUENCE = [
+    'Order Placed',
+    'Supplier Processing',
+    'In Transit',
+    'Out for Delivery',
+    'Delivered to Institution',
+  ];
+
+  const advanceToStage = async (stageValue: string) => {
+    setTrkDeliveryStatus(stageValue);
+    setSaving(true);
+    try {
+      await onSave(stageValue);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const poLabel = request.po_number || request.request_number;
   const totalCost =
@@ -218,25 +238,19 @@ export const DeliveryTrackModal: React.FC<DeliveryTrackModalProps> = ({
                 {/* Vertical Stepper */}
                 <div className="lg:col-span-7 space-y-0">
                   {STEPS.map((step, idx) => {
-                    const isDone = idx < activeIdx || (idx === activeIdx && activeIdx === STEPS.length - 1);
-                    const isActive = idx === activeIdx && activeIdx < STEPS.length - 1;
+                    const isDone = allCompleted ? idx <= activeIdx : idx < activeIdx;
+                    const isActive = !allCompleted && idx === activeIdx;
                     const isLast = idx === STEPS.length - 1;
 
-                    const dateLabel =
-                      idx === 0 && request.created_at
-                        ? new Date(request.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
-                        : idx === 1 && trkDispatchDate
-                        ? trkDispatchDate
-                        : isActive && request.updated_at
-                        ? new Date(request.updated_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
-                        : '—';
+                    const stateBadge = isDone ? 'Completed' : isActive ? 'In Progress' : 'Pending';
+                    const targetStage = STAGE_SEQUENCE[idx];
 
                     return (
                       <div key={step.key} className="flex items-start gap-3.5 relative pb-5 last:pb-0">
                         {!isLast && (
                           <div
                             className={`absolute left-[15px] top-[32px] bottom-0 w-0.5 ${
-                              idx < activeIdx ? 'bg-emerald-500' : 'bg-slate-700'
+                              isDone ? 'bg-emerald-500' : 'bg-slate-700'
                             }`}
                           />
                         )}
@@ -256,7 +270,7 @@ export const DeliveryTrackModal: React.FC<DeliveryTrackModalProps> = ({
                           ) : idx === 3 ? (
                             <Package className="h-4 w-4" />
                           ) : (
-                            <Check className="h-3.5 w-3.5" />
+                            <Clock className="h-3.5 w-3.5" />
                           )}
                         </div>
                         <div className="flex-1 min-w-0 pt-0.5">
@@ -264,15 +278,39 @@ export const DeliveryTrackModal: React.FC<DeliveryTrackModalProps> = ({
                             <span className={`text-xs font-bold ${isActive ? 'text-sky-300' : isDone ? 'text-white' : 'text-slate-400'}`}>
                               {step.label}
                             </span>
-                            <span
-                              className={`text-[11px] whitespace-nowrap ${
-                                isActive
-                                  ? 'px-2.5 py-0.5 rounded-full bg-blue-500/20 border border-blue-400/40 text-sky-200 font-semibold'
-                                  : 'text-slate-400'
-                              }`}
-                            >
-                              {dateLabel}
-                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold border ${
+                                  isDone
+                                    ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                                    : isActive
+                                    ? 'bg-blue-500/20 border-blue-400/40 text-sky-200'
+                                    : 'bg-slate-800 border-slate-600 text-slate-400'
+                                }`}
+                              >
+                                {stateBadge}
+                              </span>
+                              {canEdit && !isDone && idx === activeIdx && (
+                                <button
+                                  type="button"
+                                  disabled={saving}
+                                  onClick={() => advanceToStage(STAGE_SEQUENCE[Math.min(idx + 1, STAGE_SEQUENCE.length - 1)])}
+                                  className="text-[10px] px-2 py-0.5 rounded-full bg-cyan-600 hover:bg-cyan-500 text-white font-bold"
+                                >
+                                  Mark Done
+                                </button>
+                              )}
+                              {canEdit && !isDone && idx > activeIdx && (
+                                <button
+                                  type="button"
+                                  disabled={saving}
+                                  onClick={() => advanceToStage(targetStage)}
+                                  className="text-[10px] px-2 py-0.5 rounded-full border border-slate-600 hover:border-sky-400 text-slate-300 hover:text-sky-200 font-semibold"
+                                >
+                                  Set Active
+                                </button>
+                              )}
+                            </div>
                           </div>
                           <p className="text-[11px] text-slate-400 mt-0.5">{step.desc}</p>
                         </div>

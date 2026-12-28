@@ -534,13 +534,14 @@ export const RequestsPage: React.FC = () => {
     }
   };
 
-  const handleDeliveryTrackingSubmit = async () => {
+  const handleDeliveryTrackingSubmit = async (stageOverride?: string) => {
     if (!showTrackingModal) return;
+    const nextStage = stageOverride || trkDeliveryStatus;
     try {
       await apiRequest(`/requests/${showTrackingModal.id}/delivery-tracking`, {
         method: 'PUT',
         body: JSON.stringify({
-          delivery_status: trkDeliveryStatus,
+          delivery_status: nextStage,
           supplier_dispatch_date: trkDispatchDate || undefined,
           tracking_number: trkNumber.trim() || undefined,
           tracking_url: trkUrl.trim() || undefined,
@@ -553,7 +554,7 @@ export const RequestsPage: React.FC = () => {
       const reqNum = showTrackingModal.request_number;
       setShowTrackingModal(null);
       await loadRequests();
-      alert(`Tracking updated for ${reqNum} -> ${trkDeliveryStatus}`);
+      alert(`Tracking updated for ${reqNum} -> ${nextStage}`);
     } catch (err: any) {
       alert(`Delivery tracking update failed: ${err.message}`);
     }
