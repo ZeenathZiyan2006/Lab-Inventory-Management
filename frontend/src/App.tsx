@@ -25,7 +25,6 @@ import { AuditLogsPage } from './pages/AuditLogsPage';
 import { NetworkMonitorPage } from './pages/NetworkMonitorPage';
 import { ComputerSetsPage } from './pages/ComputerSetsPage';
 import { IntelligenceHubPage } from './pages/IntelligenceHubPage';
-import { SmartOperationsPage } from './pages/SmartOperationsPage';
 import { LogoutThankYouScreen } from './components/LogoutThankYouScreen';
 import { WelcomeScreen } from './components/WelcomeScreen';
 
@@ -132,8 +131,6 @@ export const App: React.FC = () => {
         return <AIAssistantPage />;
       case 'intelligence':
         return <IntelligenceHubPage />;
-      case 'smart_ops':
-        return <SmartOperationsPage />;
       case 'reports':
         return <ReportsPage />;
       case 'users':

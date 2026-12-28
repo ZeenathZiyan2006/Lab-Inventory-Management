@@ -17,7 +17,6 @@ import {
   Trash2,
   Wifi,
   Sparkles,
-  ClipboardCheck,
   X
 } from 'lucide-react';
 import { triggerSelectionGreeting } from './effects/SelectionGreetingRobot';
@@ -36,7 +35,6 @@ export type PageId =
   | 'timetable'
   | 'ai'
   | 'intelligence'
-  | 'smart_ops'
   | 'reports'
   | 'network'
   | 'users'
@@ -137,12 +135,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: 'intelligence' as PageId,
       label: 'Smart Intelligence Hub',
       icon: Sparkles,
-      roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'HOD', 'PRINCIPAL']
-    },
-    {
-      id: 'smart_ops' as PageId,
-      label: 'Smart Lab Operations',
-      icon: ClipboardCheck,
       roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'HOD', 'PRINCIPAL']
     },
     {
