@@ -1241,8 +1241,8 @@ def update_delivery_tracking(
     current_user: User = Depends(get_current_user)
 ):
     """Part 11F: Tracks ordered equipment from supplier dispatch through delivery, inspection, installation, and lab assignment."""
-    if current_user.role != UserRole.SERVER:
-        raise HTTPException(status_code=403, detail="Only Server (Store In-charge) can update supplier delivery tracking.")
+    if current_user.role not in (UserRole.SERVER, UserRole.ADMIN):
+        raise HTTPException(status_code=403, detail="Only Server (Store In-charge) or Admin can update supplier delivery tracking.")
     req = db.query(PurchaseRequest).filter(PurchaseRequest.id == request_id).first()
     if not req:
         raise HTTPException(status_code=404, detail="Purchase request not found")

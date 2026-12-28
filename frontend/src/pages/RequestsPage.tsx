@@ -549,8 +549,10 @@ export const RequestsPage: React.FC = () => {
           notes: trkNotes.trim() || undefined
         })
       });
+      const reqNum = showTrackingModal.request_number;
       setShowTrackingModal(null);
-      loadRequests();
+      await loadRequests();
+      alert(`Tracking updated for ${reqNum} -> ${trkDeliveryStatus}`);
     } catch (err: any) {
       alert(`Delivery tracking update failed: ${err.message}`);
     }
@@ -2038,7 +2040,19 @@ export const RequestsPage: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Tracking URL (Optional)</label>
+                <div className="flex justify-between items-center mb-1">
+                  <label className="block font-semibold text-slate-700">Tracking URL (Optional)</label>
+                  {trkUrl.trim().startsWith('http') && (
+                    <a
+                      href={trkUrl.trim()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[11px] font-semibold text-cyan-700 hover:underline"
+                    >
+                      Open Courier Link &rarr;
+                    </a>
+                  )}
+                </div>
                 <input type="text" value={trkUrl} onChange={(e) => setTrkUrl(e.target.value)} placeholder="https://..." className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
               </div>
 
