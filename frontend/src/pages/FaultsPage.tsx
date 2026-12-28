@@ -2615,12 +2615,12 @@ export const FaultsPage: React.FC<FaultsPageProps> = ({
           onClick={(e) => { if (e.target === e.currentTarget) setShowWarrantyModal(null); }}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
         >
-          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200">
-            <div className="bg-navy-900 text-white p-4 flex justify-between items-center">
-              <h3 className="font-semibold text-sm">Warranty & Service Provider Workflow: {showWarrantyModal.report_number}</h3>
-              <button onClick={() => setShowWarrantyModal(null)} className="text-slate-400 hover:text-white"><X className="h-5 w-5" /></button>
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[88vh] flex flex-col overflow-hidden border border-slate-200">
+            <div className="bg-navy-900 text-white px-4 py-3.5 flex justify-between items-center shrink-0">
+              <h3 className="font-semibold text-sm pr-2 truncate">Warranty &amp; Service Provider Workflow: {showWarrantyModal.report_number}</h3>
+              <button type="button" onClick={() => setShowWarrantyModal(null)} className="text-slate-300 hover:text-white p-1 rounded-lg shrink-0" aria-label="Close modal"><X className="h-5 w-5" /></button>
             </div>
-            <div className="p-6 space-y-3 text-xs">
+            <div className="p-5 space-y-3 text-xs overflow-y-auto flex-1 min-h-0">
               {warError && <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl">{warError}</div>}
               {showWarrantyModal.auto_warranty_status && (
                 <div className={`p-3 rounded-xl border text-[11px] space-y-1 ${
