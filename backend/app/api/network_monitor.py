@@ -46,6 +46,7 @@ from app.schemas.schemas import (
     NetworkIssueReportRequest,
     NetworkModeApplyRequest,
     NetworkViolationInvestigate,
+    NetworkDeviceUpdateRequest,
 )
 from app.services.audit_service import log_audit
 from app.services.network_adapter import get_active_network_adapter
@@ -921,3 +922,47 @@ def investigate_network_violation(
         "resolution_decision": v.resolution_decision,
         "investigated_by_name": current_user.full_name,
     }
+
+
+@router.put("/devices/{device_id}")
+def update_network_device(
+    device_id: int,
+    payload: NetworkDeviceUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(ADMIN_CONTROL_ROLES)),
+):
+    """Allows authorized Admin/Server to edit registered network device metadata."""
+    sess = db.query(NetworkDeviceSession).filter(NetworkDeviceSession.id == device_id).first()
+    if not sess:
+        raise HTTPException(status_code=404, detail="Registered network device not found.")
+
+    prev = f"{sess.device_name}, {sess.ip_address}, {sess.connection_type}, {sess.account_identifier}"
+    if payload.device_name is not None:
+        sess.device_name = payload.device_name.strip()
+    if payload.connection_type is not None:
+        sess.connection_type = payload.connection_type.strip()
+    if payload.ip_address is not None:
+        sess.ip_address = payload.ip_address.strip() or None
+    if payload.mac_address is not None:
+        sess.mac_address = payload.mac_address.strip() or None
+    if payload.ap_or_switch_name is not None:
+        sess.ap_or_switch_name = payload.ap_or_switch_name.strip() or None
+    if payload.account_identifier is not None:
+        sess.account_identifier = payload.account_identifier.strip() or "Unknown User"
+    if payload.account_name is not None:
+        sess.account_name = payload.account_name.strip() or "Unknown User"
+    if payload.policy_status is not None:
+        sess.policy_status = payload.policy_status.strip()
+
+    _log_network_audit(
+        db,
+        action="NETWORK_DEVICE_UPDATED",
+        target_type="NetworkDeviceSession",
+        target_id=sess.device_code,
+        user=current_user,
+        lab_id=sess.lab_id,
+        previous_value=prev,
+        new_value=f"{sess.device_name}, {sess.ip_address}, {sess.connection_type}, {sess.account_identifier}",
+    )
+    db.commit()
+    return {"id": sess.id, "device_code": sess.device_code, "device_name": sess.device_name, "ip_address": sess.ip_address}

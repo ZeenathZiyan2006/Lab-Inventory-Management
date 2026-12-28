@@ -1,5 +1,5 @@
 import React from 'react';
-import { Monitor, Wifi } from 'lucide-react';
+import { Monitor, Wifi, Edit3 } from 'lucide-react';
 
 interface ComputerStatusTableProps {
   devices: any[];
@@ -7,6 +7,8 @@ interface ComputerStatusTableProps {
   onChangeConnFilter: (val: string) => void;
   statusFilter: string;
   onChangeStatusFilter: (val: string) => void;
+  canEdit?: boolean;
+  onEditDevice?: (device: any) => void;
 }
 
 export const ComputerStatusTable: React.FC<ComputerStatusTableProps> = ({
@@ -15,6 +17,8 @@ export const ComputerStatusTable: React.FC<ComputerStatusTableProps> = ({
   onChangeConnFilter,
   statusFilter,
   onChangeStatusFilter,
+  canEdit = false,
+  onEditDevice,
 }) => {
   const statusBadge = (label: string) => {
     if (label === 'Online') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
@@ -63,12 +67,13 @@ export const ComputerStatusTable: React.FC<ComputerStatusTableProps> = ({
               <th className="py-2.5 px-3 font-semibold">Status</th>
               <th className="py-2.5 px-3 font-semibold">Last Heartbeat</th>
               <th className="py-2.5 px-3 font-semibold">Policy</th>
+              {canEdit && <th className="py-2.5 px-3 font-semibold text-right">Edit</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {devices.length === 0 ? (
               <tr>
-                <td colSpan={7} className="py-8 text-center text-slate-500">
+                <td colSpan={canEdit ? 8 : 7} className="py-8 text-center text-slate-500">
                   No registered devices match your filters.
                 </td>
               </tr>
@@ -123,6 +128,17 @@ export const ComputerStatusTable: React.FC<ComputerStatusTableProps> = ({
                         {d.policy_status}
                       </span>
                     </td>
+                    {canEdit && (
+                      <td className="py-2.5 px-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => onEditDevice?.(d)}
+                          className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold inline-flex items-center gap-1"
+                        >
+                          <Edit3 className="h-3 w-3" /> Edit
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 );
               })

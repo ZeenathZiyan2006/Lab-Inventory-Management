@@ -48,6 +48,17 @@ export const NetworkMonitorPage: React.FC = () => {
   const [invDecision, setInvDecision] = useState('Verified & Closed');
   const [invNotes, setInvNotes] = useState('');
 
+  // Edit Device Modal
+  const [editingDevice, setEditingDevice] = useState<any>(null);
+  const [devName, setDevName] = useState('');
+  const [devConnType, setDevConnType] = useState('Ethernet');
+  const [devIp, setDevIp] = useState('');
+  const [devMac, setDevMac] = useState('');
+  const [devAp, setDevAp] = useState('');
+  const [devAccId, setDevAccId] = useState('');
+  const [devAccName, setDevAccName] = useState('');
+  const [devPolicy, setDevPolicy] = useState('Compliant');
+
   const loadAll = async () => {
     setLoading(true);
     try {
@@ -322,6 +333,18 @@ export const NetworkMonitorPage: React.FC = () => {
             onChangeConnFilter={setConnFilter}
             statusFilter={statusFilter}
             onChangeStatusFilter={setStatusFilter}
+            canEdit={canManage}
+            onEditDevice={(d) => {
+              setEditingDevice(d);
+              setDevName(d.device_name || '');
+              setDevConnType(d.connection_type || 'Ethernet');
+              setDevIp(d.ip_address || '');
+              setDevMac(d.mac_address || '');
+              setDevAp(d.ap_or_switch_name || '');
+              setDevAccId(d.account_identifier || 'Unknown User');
+              setDevAccName(d.account_name || 'Unknown User');
+              setDevPolicy(d.policy_status || 'Compliant');
+            }}
           />
           {canManage && (
             <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-3">
@@ -437,6 +460,84 @@ export const NetworkMonitorPage: React.FC = () => {
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setInvestigating(null)} className="px-3 py-2 rounded-xl border border-slate-300 text-slate-700 font-semibold">Cancel</button>
               <button type="submit" className="px-3 py-2 rounded-xl bg-navy-900 text-white font-bold">Save Resolution</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Edit Registered Device Modal */}
+      {editingDevice && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                await apiRequest(`/network/devices/${editingDevice.id}`, {
+                  method: 'PUT',
+                  body: JSON.stringify({
+                    device_name: devName.trim(),
+                    connection_type: devConnType,
+                    ip_address: devIp.trim(),
+                    mac_address: devMac.trim(),
+                    ap_or_switch_name: devAp.trim(),
+                    account_identifier: devAccId.trim() || 'Unknown User',
+                    account_name: devAccName.trim() || 'Unknown User',
+                    policy_status: devPolicy,
+                  }),
+                });
+                setEditingDevice(null);
+                await loadAll();
+              } catch (err: any) {
+                alert(err.message || 'Failed to update device');
+              }
+            }}
+            className="bg-white rounded-2xl border border-slate-200 p-5 w-full max-w-md space-y-2.5 text-xs"
+          >
+            <h3 className="text-sm font-bold text-slate-900">Edit Device ({editingDevice.device_code})</h3>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="col-span-2">
+                <label className="block font-semibold text-slate-700 mb-0.5">Device Name</label>
+                <input required type="text" value={devName} onChange={(e) => setDevName(e.target.value)} className="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-0.5">Connection</label>
+                <select value={devConnType} onChange={(e) => setDevConnType(e.target.value)} className="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl bg-white">
+                  <option>Ethernet</option>
+                  <option>Wi-Fi</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-0.5">IP Address</label>
+                <input type="text" value={devIp} onChange={(e) => setDevIp(e.target.value)} className="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl font-mono" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-0.5">MAC Address</label>
+                <input type="text" value={devMac} onChange={(e) => setDevMac(e.target.value)} className="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl font-mono" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-0.5">Switch / AP</label>
+                <input type="text" value={devAp} onChange={(e) => setDevAp(e.target.value)} className="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-0.5">Account ID</label>
+                <input type="text" value={devAccId} onChange={(e) => setDevAccId(e.target.value)} className="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-0.5">Account Name</label>
+                <input type="text" value={devAccName} onChange={(e) => setDevAccName(e.target.value)} className="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl" />
+              </div>
+              <div className="col-span-2">
+                <label className="block font-semibold text-slate-700 mb-0.5">Policy Status</label>
+                <select value={devPolicy} onChange={(e) => setDevPolicy(e.target.value)} className="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl bg-white">
+                  <option>Compliant</option>
+                  <option>Violation Detected</option>
+                  <option>Restricted</option>
+                </select>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditingDevice(null)} className="px-3 py-2 rounded-xl border border-slate-300">Cancel</button>
+              <button type="submit" className="px-3 py-2 rounded-xl bg-navy-900 text-white font-bold">Save Changes</button>
             </div>
           </form>
         </div>

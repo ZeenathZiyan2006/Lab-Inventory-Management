@@ -1713,3 +1713,33 @@ class LabEquipmentItemCapacityUpdate(BaseModel):
     location_place: Optional[str] = None
     condition_type: Optional[str] = None
     notes: Optional[str] = None
+
+
+class ComputerSetUpdateRequest(BaseModel):
+    set_name: Optional[str] = None
+    lab_id: Optional[int] = None
+    location_in_lab: Optional[str] = None
+    condition: Optional[str] = None
+    manufacturer: Optional[str] = None
+    model: Optional[str] = None
+
+
+class ComponentUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    component_role: Optional[str] = None
+    brand: Optional[str] = None
+    model: Optional[str] = None
+    serial_number: Optional[str] = None
+    condition: Optional[str] = None
+    acquisition_source: Optional[str] = None
+
+
+class NetworkDeviceUpdateRequest(BaseModel):
+    device_name: Optional[str] = None
+    connection_type: Optional[str] = None
+    ip_address: Optional[str] = None
+    mac_address: Optional[str] = None
+    ap_or_switch_name: Optional[str] = None
+    account_identifier: Optional[str] = None
+    account_name: Optional[str] = None
+    policy_status: Optional[str] = None

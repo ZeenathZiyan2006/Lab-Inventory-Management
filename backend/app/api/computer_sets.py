@@ -35,6 +35,8 @@ from app.schemas.schemas import (
     ComponentDamageAndReplaceRequest,
     ComponentRepairRecordRequest,
     ComputerSetCreateRequest,
+    ComputerSetUpdateRequest,
+    ComponentUpdateRequest,
 )
 from app.services.audit_service import log_audit
 from app.services.qr_service import generate_qr_base64
@@ -726,3 +728,89 @@ def get_computer_set_analytics(
         "frequently_damaged_components": frequently_damaged,
         "ai_note": "Component failure rankings are computed strictly from recorded defect counts and repair logs in the database, not assumptions.",
     }
+
+
+@router.put("/{set_id}")
+def update_computer_set(
+    set_id: int,
+    payload: ComputerSetUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(MANAGE_ROLES)),
+):
+    cs = db.query(Asset).filter(Asset.id == set_id, Asset.is_computer_set == True).first()
+    if not cs:
+        raise HTTPException(status_code=404, detail="Computer set not found.")
+    if not verify_lab_access(current_user, cs.lab_id, db):
+        raise HTTPException(status_code=403, detail="Access denied to this laboratory.")
+
+    if payload.lab_id is not None and payload.lab_id != cs.lab_id:
+        new_lab = db.query(Laboratory).filter(Laboratory.id == payload.lab_id, Laboratory.is_active == True).first()
+        if not new_lab:
+            raise HTTPException(status_code=404, detail="Target laboratory not found.")
+        if not verify_lab_access(current_user, new_lab.id, db):
+            raise HTTPException(status_code=403, detail="Access denied to target laboratory.")
+        cs.lab_id = new_lab.id
+        cs.department_id = new_lab.department_id
+        # Keep child components synced to same lab
+        for child in db.query(Asset).filter(Asset.parent_asset_id == cs.id, Asset.is_active == True).all():
+            child.lab_id = new_lab.id
+            child.department_id = new_lab.department_id
+
+    if payload.set_name is not None:
+        cs.name = payload.set_name.strip()
+    if payload.location_in_lab is not None:
+        cs.location_in_lab = payload.location_in_lab.strip() or None
+    if payload.manufacturer is not None:
+        cs.manufacturer = payload.manufacturer.strip() or None
+    if payload.model is not None:
+        cs.model = payload.model.strip() or None
+    if payload.condition is not None:
+        cs.condition = payload.condition.strip()
+        cs.status = _condition_to_status(cs.condition)
+
+    log_audit(db, "UPDATE_COMPUTER_SET", "Asset", str(cs.id), current_user, details=f"Updated {cs.asset_id} ({cs.name}, {cs.location_in_lab})", asset_code=cs.asset_id)
+    db.commit()
+    return {"id": cs.id, "set_code": cs.asset_id, "set_name": cs.name, "lab_id": cs.lab_id, "location_in_lab": cs.location_in_lab, "condition": cs.condition or cs.status.value}
+
+
+@router.put("/components/{component_id}")
+def update_component(
+    component_id: int,
+    payload: ComponentUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(MANAGE_ROLES)),
+):
+    comp = db.query(Asset).filter(Asset.id == component_id, Asset.is_computer_set == False).first()
+    if not comp:
+        raise HTTPException(status_code=404, detail="Component not found.")
+    if not verify_lab_access(current_user, comp.lab_id, db):
+        raise HTTPException(status_code=403, detail="Access denied to this laboratory.")
+
+    before_cond = comp.condition or comp.status.value
+    if payload.name is not None:
+        comp.name = payload.name.strip()
+    if payload.component_role is not None:
+        comp.component_role = payload.component_role.strip()
+    if payload.brand is not None:
+        comp.brand = payload.brand.strip() or None
+        comp.manufacturer = comp.brand
+    if payload.model is not None:
+        comp.model = payload.model.strip() or None
+    if payload.serial_number is not None:
+        comp.serial_number = payload.serial_number.strip() or None
+    if payload.acquisition_source is not None:
+        comp.acquisition_source = payload.acquisition_source.strip()
+    if payload.condition is not None:
+        comp.condition = payload.condition.strip()
+        comp.status = _condition_to_status(comp.condition)
+
+    _log_component_event(
+        db, comp, "Updated", current_user,
+        from_set_code=comp.computer_set_code, to_set_code=comp.computer_set_code,
+        condition_before=before_cond, condition_after=comp.condition or comp.status.value,
+        acquisition_source=comp.acquisition_source,
+        reason="Edited component details",
+    )
+    log_audit(db, "UPDATE_COMPONENT", "Asset", str(comp.id), current_user, details=f"Edited {comp.asset_id} ({comp.name})", asset_code=comp.asset_id)
+    db.commit()
+    return {"id": comp.id, "component_code": comp.asset_id, "name": comp.name, "condition": comp.condition or comp.status.value}

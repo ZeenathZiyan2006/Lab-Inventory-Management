@@ -3115,42 +3115,42 @@ export const InventoryPage: React.FC = () => {
 
               {/* Real-time Telemetry Metric Cards */}
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
-                  <span className="text-[10px] text-slate-500 font-medium block">Monitored Devices</span>
-                  <div className="text-lg font-bold text-slate-900 mt-0.5 flex items-center space-x-1.5">
-                    <Cpu className="h-4 w-4 text-cyan-600" />
+                <div className="bg-slate-900/90 p-3 rounded-xl border border-cyan-500/35">
+                  <span className="text-[10px] text-slate-300 font-semibold block">Monitored Devices</span>
+                  <div className="text-lg font-bold text-white mt-0.5 flex items-center space-x-1.5">
+                    <Cpu className="h-4 w-4 text-cyan-400" />
                     <span>{telemetryData?.total_monitored ?? 0}</span>
                   </div>
                 </div>
 
-                <div className="bg-emerald-50/60 p-3 rounded-xl border border-emerald-200">
-                  <span className="text-[10px] text-emerald-700 font-medium block">Online & Healthy</span>
-                  <div className="text-lg font-bold text-emerald-700 mt-0.5 flex items-center space-x-1.5">
-                    <Wifi className="h-4 w-4 text-emerald-600" />
+                <div className="bg-slate-900/90 p-3 rounded-xl border border-emerald-500/40">
+                  <span className="text-[10px] text-emerald-300 font-semibold block">Online &amp; Healthy</span>
+                  <div className="text-lg font-bold text-emerald-300 mt-0.5 flex items-center space-x-1.5">
+                    <Wifi className="h-4 w-4 text-emerald-400" />
                     <span>{telemetryData?.online_count ?? 0}</span>
                   </div>
                 </div>
 
-                <div className="bg-rose-50/60 p-3 rounded-xl border border-rose-200">
-                  <span className="text-[10px] text-rose-700 font-medium block">Offline / Faults</span>
-                  <div className="text-lg font-bold text-rose-700 mt-0.5 flex items-center space-x-1.5">
-                    <WifiOff className="h-4 w-4 text-rose-600" />
+                <div className="bg-slate-900/90 p-3 rounded-xl border border-rose-500/40">
+                  <span className="text-[10px] text-rose-300 font-semibold block">Offline / Faults</span>
+                  <div className="text-lg font-bold text-rose-300 mt-0.5 flex items-center space-x-1.5">
+                    <WifiOff className="h-4 w-4 text-rose-400" />
                     <span>{telemetryData?.offline_count ?? 0}</span>
                   </div>
                 </div>
 
-                <div className="bg-blue-50/60 p-3 rounded-xl border border-blue-200">
-                  <span className="text-[10px] text-blue-700 font-medium block">Avg Lab CPU Load</span>
-                  <div className="text-lg font-bold text-blue-700 mt-0.5 flex items-center space-x-1.5">
-                    <Activity className="h-4 w-4 text-blue-600" />
+                <div className="bg-slate-900/90 p-3 rounded-xl border border-sky-500/40">
+                  <span className="text-[10px] text-sky-300 font-semibold block">Avg Lab CPU Load</span>
+                  <div className="text-lg font-bold text-sky-300 mt-0.5 flex items-center space-x-1.5">
+                    <Activity className="h-4 w-4 text-sky-400" />
                     <span>{telemetryData?.avg_cpu_usage ?? 0}%</span>
                   </div>
                 </div>
 
-                <div className="bg-purple-50/60 p-3 rounded-xl border border-purple-200 col-span-2 sm:col-span-1">
-                  <span className="text-[10px] text-purple-700 font-medium block">Avg Lab RAM Load</span>
-                  <div className="text-lg font-bold text-purple-700 mt-0.5 flex items-center space-x-1.5">
-                    <Zap className="h-4 w-4 text-purple-600" />
+                <div className="bg-slate-900/90 p-3 rounded-xl border border-purple-500/40 col-span-2 sm:col-span-1">
+                  <span className="text-[10px] text-purple-300 font-semibold block">Avg Lab RAM Load</span>
+                  <div className="text-lg font-bold text-purple-300 mt-0.5 flex items-center space-x-1.5">
+                    <Zap className="h-4 w-4 text-purple-400" />
                     <span>{telemetryData?.avg_ram_usage ?? 0}%</span>
                   </div>
                 </div>

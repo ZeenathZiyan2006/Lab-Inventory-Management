@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../services/api';
-import { Monitor, Plus, QrCode, History, ArrowLeftRight, AlertTriangle, RefreshCw, Wrench } from 'lucide-react';
+import { Monitor, Plus, QrCode, History, ArrowLeftRight, AlertTriangle, RefreshCw, Wrench, Edit3 } from 'lucide-react';
 
 export const ComputerSetsPage: React.FC = () => {
   const { user } = useAuth();
@@ -41,6 +41,23 @@ export const ComputerSetsPage: React.FC = () => {
   const [transferModal, setTransferModal] = useState<any>(null);
   const [targetSetId, setTargetSetId] = useState('');
   const [transferReason, setTransferReason] = useState('');
+
+  // Edit Computer Set Modal
+  const [editSetModal, setEditSetModal] = useState<any>(null);
+  const [editSetName, setEditSetName] = useState('');
+  const [editSetLabId, setEditSetLabId] = useState('');
+  const [editSetLocation, setEditSetLocation] = useState('');
+  const [editSetCond, setEditSetCond] = useState('Working');
+
+  // Edit Component Modal
+  const [editCompModal, setEditCompModal] = useState<any>(null);
+  const [editCompName, setEditCompName] = useState('');
+  const [editCompRole, setEditCompRole] = useState('');
+  const [editCompBrand, setEditCompBrand] = useState('');
+  const [editCompModel, setEditCompModel] = useState('');
+  const [editCompSerial, setEditCompSerial] = useState('');
+  const [editCompCond, setEditCompCond] = useState('Working');
+  const [editCompSource, setEditCompSource] = useState('Newly Purchased');
 
   const loadAll = async () => {
     setLoading(true);
@@ -253,13 +270,30 @@ export const ComputerSetsPage: React.FC = () => {
                     {cs.lab_name} · {cs.location_in_lab || 'Location not set'} · QR: <span className="font-mono">{cs.qr_code}</span>
                   </div>
                 </div>
-                <button
-                  onClick={() => handleShowQr(cs.id)}
-                  className="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1"
-                >
-                  <QrCode className="h-3.5 w-3.5" />
-                  <span>View Set QR</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  {canManage && (
+                    <button
+                      onClick={() => {
+                        setEditSetModal(cs);
+                        setEditSetName(cs.set_name);
+                        setEditSetLabId(String(cs.lab_id));
+                        setEditSetLocation(cs.location_in_lab || '');
+                        setEditSetCond(cs.condition || 'Working');
+                      }}
+                      className="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                      <span>Edit Set</span>
+                    </button>
+                  )}
+                  <button
+                    onClick={() => handleShowQr(cs.id)}
+                    className="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1"
+                  >
+                    <QrCode className="h-3.5 w-3.5" />
+                    <span>View Set QR</span>
+                  </button>
+                </div>
               </div>
 
               <div className="overflow-x-auto">
@@ -294,6 +328,21 @@ export const ComputerSetsPage: React.FC = () => {
                           </button>
                           {canManage && (
                             <>
+                              <button
+                                onClick={() => {
+                                  setEditCompModal(c);
+                                  setEditCompName(c.name);
+                                  setEditCompRole(c.component_role || 'Accessory');
+                                  setEditCompBrand(c.brand || '');
+                                  setEditCompModel(c.model || '');
+                                  setEditCompSerial(c.serial_number || '');
+                                  setEditCompCond(c.condition || 'Working');
+                                  setEditCompSource(c.acquisition_source || 'Existing College Inventory');
+                                }}
+                                className="px-2 py-1 rounded-lg bg-cyan-50 hover:bg-cyan-100 text-cyan-800 font-semibold inline-flex items-center gap-1"
+                              >
+                                <Edit3 className="h-3 w-3" /> Edit
+                              </button>
                               <button onClick={() => setTransferModal(c)} className="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold inline-flex items-center gap-1">
                                 <ArrowLeftRight className="h-3 w-3" /> Transfer
                               </button>
@@ -414,6 +463,141 @@ export const ComputerSetsPage: React.FC = () => {
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setTransferModal(null)} className="px-3 py-2 rounded-xl border border-slate-300">Cancel</button>
               <button type="submit" className="px-3 py-2 rounded-xl bg-navy-900 text-white font-bold">Save Transfer</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Edit Computer Set Modal */}
+      {editSetModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                await apiRequest(`/computer-sets/${editSetModal.id}`, {
+                  method: 'PUT',
+                  body: JSON.stringify({
+                    set_name: editSetName.trim(),
+                    lab_id: Number(editSetLabId),
+                    location_in_lab: editSetLocation.trim(),
+                    condition: editSetCond,
+                  }),
+                });
+                setEditSetModal(null);
+                await loadAll();
+              } catch (err: any) {
+                alert(err.message || 'Failed to update computer set');
+              }
+            }}
+            className="bg-white rounded-2xl border border-slate-200 p-5 w-full max-w-md space-y-3 text-xs"
+          >
+            <h3 className="text-sm font-bold text-slate-900">Edit Computer Set ({editSetModal.set_code})</h3>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Set Name</label>
+              <input required type="text" value={editSetName} onChange={(e) => setEditSetName(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Laboratory</label>
+              <select value={editSetLabId} onChange={(e) => setEditSetLabId(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white">
+                {labs.map((l) => <option key={l.id} value={String(l.id)}>{l.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Row &amp; Seat Location</label>
+              <input type="text" value={editSetLocation} onChange={(e) => setEditSetLocation(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Condition</label>
+              <select value={editSetCond} onChange={(e) => setEditSetCond(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white">
+                <option>Working</option>
+                <option>Damaged</option>
+                <option>Under Repair</option>
+                <option>Needs Maintenance</option>
+                <option>Disposed</option>
+              </select>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditSetModal(null)} className="px-3 py-2 rounded-xl border border-slate-300">Cancel</button>
+              <button type="submit" className="px-3 py-2 rounded-xl bg-navy-900 text-white font-bold">Save Changes</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Edit Component Modal */}
+      {editCompModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                await apiRequest(`/computer-sets/components/${editCompModal.id}`, {
+                  method: 'PUT',
+                  body: JSON.stringify({
+                    name: editCompName.trim(),
+                    component_role: editCompRole.trim(),
+                    brand: editCompBrand.trim() || undefined,
+                    model: editCompModel.trim() || undefined,
+                    serial_number: editCompSerial.trim() || undefined,
+                    condition: editCompCond,
+                    acquisition_source: editCompSource,
+                  }),
+                });
+                setEditCompModal(null);
+                await loadAll();
+              } catch (err: any) {
+                alert(err.message || 'Failed to update component');
+              }
+            }}
+            className="bg-white rounded-2xl border border-slate-200 p-5 w-full max-w-md space-y-2.5 text-xs"
+          >
+            <h3 className="text-sm font-bold text-slate-900">Edit Component ({editCompModal.component_code})</h3>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-0.5">Name</label>
+                <input required type="text" value={editCompName} onChange={(e) => setEditCompName(e.target.value)} className="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-0.5">Role</label>
+                <input required type="text" value={editCompRole} onChange={(e) => setEditCompRole(e.target.value)} className="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-0.5">Brand</label>
+                <input type="text" value={editCompBrand} onChange={(e) => setEditCompBrand(e.target.value)} className="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-0.5">Model</label>
+                <input type="text" value={editCompModel} onChange={(e) => setEditCompModel(e.target.value)} className="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl" />
+              </div>
+              <div className="col-span-2">
+                <label className="block font-semibold text-slate-700 mb-0.5">Serial Number</label>
+                <input type="text" value={editCompSerial} onChange={(e) => setEditCompSerial(e.target.value)} className="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-0.5">Condition</label>
+                <select value={editCompCond} onChange={(e) => setEditCompCond(e.target.value)} className="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl bg-white">
+                  <option>Working</option>
+                  <option>Damaged</option>
+                  <option>Under Repair</option>
+                  <option>Needs Maintenance</option>
+                  <option>Disposed</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-0.5">Acquisition Source</label>
+                <select value={editCompSource} onChange={(e) => setEditCompSource(e.target.value)} className="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl bg-white">
+                  <option>Newly Purchased</option>
+                  <option>Existing College Inventory</option>
+                  <option>Transferred from Another Computer Set</option>
+                  <option>Repaired and Returned</option>
+                  <option>Other</option>
+                </select>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditCompModal(null)} className="px-3 py-2 rounded-xl border border-slate-300">Cancel</button>
+              <button type="submit" className="px-3 py-2 rounded-xl bg-navy-900 text-white font-bold">Save Changes</button>
             </div>
           </form>
         </div>
