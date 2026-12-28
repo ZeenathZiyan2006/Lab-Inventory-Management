@@ -278,6 +278,14 @@ export const InventoryPage: React.FC = () => {
   const [editCondition, setEditCondition] = useState('Working');
   const [editLocStatus, setEditLocStatus] = useState('Assigned to Laboratory');
   const [editWarDuration, setEditWarDuration] = useState('');
+
+  // Inline Edit Guarantee State (inside Asset Master Record modal)
+  const [editingGuarantee, setEditingGuarantee] = useState(false);
+  const [gAvailable, setGAvailable] = useState(false);
+  const [gDuration, setGDuration] = useState('');
+  const [gStartDate, setGStartDate] = useState('');
+  const [gEndDate, setGEndDate] = useState('');
+  const [gSaving, setGSaving] = useState(false);
   const [editWarExpiry, setEditWarExpiry] = useState('');
   const [editReason, setEditReason] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
@@ -1924,17 +1932,103 @@ export const InventoryPage: React.FC = () => {
                   {selectedAssetDetail.warranty_terms && <div className="text-[10px] text-slate-600">{selectedAssetDetail.warranty_terms}</div>}
                 </div>
 
-                <div className="p-3 rounded-xl border border-cyan-200 bg-cyan-50 space-y-1">
-                  <div className="flex items-center justify-between">
+                <div className="p-3 rounded-xl border border-cyan-200 bg-cyan-50 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-navy-900">Guarantee Details</span>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${selectedAssetDetail.guarantee_status === 'Active' ? 'bg-emerald-100 text-emerald-800' : selectedAssetDetail.guarantee_status === 'Expiring Soon' ? 'bg-amber-100 text-amber-800' : 'bg-slate-200 text-slate-700'}`}>
-                      {selectedAssetDetail.guarantee_status || 'Not Recorded'}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${selectedAssetDetail.guarantee_status === 'Active' ? 'bg-emerald-100 text-emerald-800' : selectedAssetDetail.guarantee_status === 'Expiring Soon' ? 'bg-amber-100 text-amber-800' : 'bg-slate-200 text-slate-700'}`}>
+                        {selectedAssetDetail.guarantee_status || 'Not Recorded'}
+                      </span>
+                      {['ADMIN', 'SERVER', 'LAB_INSTRUCTOR'].includes(user?.role || '') && !editingGuarantee && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setGAvailable(Boolean(selectedAssetDetail.guarantee_available));
+                            setGDuration(selectedAssetDetail.guarantee_duration || '');
+                            setGStartDate(selectedAssetDetail.guarantee_start_date ? String(selectedAssetDetail.guarantee_start_date).slice(0, 10) : '');
+                            setGEndDate(selectedAssetDetail.guarantee_end_date ? String(selectedAssetDetail.guarantee_end_date).slice(0, 10) : '');
+                            setEditingGuarantee(true);
+                          }}
+                          className="px-2 py-0.5 rounded-lg bg-cyan-700 hover:bg-cyan-800 text-white text-[10px] font-bold"
+                        >
+                          Edit
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-slate-700">Duration: <strong>{selectedAssetDetail.guarantee_duration || 'Not Recorded'}</strong></div>
-                  <div className="text-[11px] text-slate-700">End Date: <strong>{selectedAssetDetail.guarantee_end_date ? new Date(selectedAssetDetail.guarantee_end_date).toLocaleDateString() : 'Not Recorded'}</strong></div>
-                  {selectedAssetDetail.remaining_guarantee_days != null && (
-                    <div className="text-[11px] text-navy-800">Remaining: <strong>{selectedAssetDetail.remaining_guarantee_days} days</strong></div>
+                  {!editingGuarantee ? (
+                    <>
+                      <div className="text-[11px] text-slate-700">Duration: <strong>{selectedAssetDetail.guarantee_duration || 'Not Recorded'}</strong></div>
+                      <div className="text-[11px] text-slate-700">End Date: <strong>{selectedAssetDetail.guarantee_end_date ? new Date(selectedAssetDetail.guarantee_end_date).toLocaleDateString() : 'Not Recorded'}</strong></div>
+                      {selectedAssetDetail.remaining_guarantee_days != null && (
+                        <div className="text-[11px] text-navy-800">Remaining: <strong>{selectedAssetDetail.remaining_guarantee_days} days</strong></div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="space-y-2 pt-1 text-[11px]">
+                      <label className="flex items-center gap-1.5 font-semibold text-slate-800">
+                        <input type="checkbox" checked={gAvailable} onChange={(e) => setGAvailable(e.target.checked)} />
+                        Guarantee Available
+                      </label>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">Duration</label>
+                        <input
+                          type="text"
+                          placeholder="e.g., 1 Year, 2 Years"
+                          value={gDuration}
+                          onChange={(e) => setGDuration(e.target.value)}
+                          className="w-full px-2 py-1 border border-slate-300 rounded-lg bg-white text-slate-900"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">Start Date</label>
+                          <input type="date" value={gStartDate} onChange={(e) => setGStartDate(e.target.value)} className="w-full px-2 py-1 border border-slate-300 rounded-lg bg-white text-slate-900" />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">End Date</label>
+                          <input type="date" value={gEndDate} onChange={(e) => setGEndDate(e.target.value)} className="w-full px-2 py-1 border border-slate-300 rounded-lg bg-white text-slate-900" />
+                        </div>
+                      </div>
+                      <div className="flex justify-end gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setEditingGuarantee(false)}
+                          className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={gSaving}
+                          onClick={async () => {
+                            setGSaving(true);
+                            try {
+                              await apiRequest(`/inventory/assets/${selectedAssetDetail.id}`, {
+                                method: 'PUT',
+                                body: JSON.stringify({
+                                  guarantee_available: gAvailable,
+                                  guarantee_duration: gDuration.trim() || null,
+                                  guarantee_start_date: gStartDate ? `${gStartDate}T00:00:00` : null,
+                                  guarantee_end_date: gEndDate ? `${gEndDate}T00:00:00` : null,
+                                }),
+                              });
+                              const refreshed = await apiRequest<AssetDetail>(`/inventory/assets/${selectedAssetDetail.id}`);
+                              setSelectedAssetDetail(refreshed);
+                              setEditingGuarantee(false);
+                              loadInventory();
+                            } catch (err: any) {
+                              alert(err.message || 'Failed to update guarantee details');
+                            } finally {
+                              setGSaving(false);
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
+                        >
+                          {gSaving ? 'Saving...' : 'Save'}
+                        </button>
+                      </div>
+                    </div>
                   )}
                 </div>
               </div>
