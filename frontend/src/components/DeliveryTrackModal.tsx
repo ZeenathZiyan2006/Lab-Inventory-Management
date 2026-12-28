@@ -31,6 +31,10 @@ interface DeliveryTrackModalProps {
   setTrkUrl: (v: string) => void;
   trkNotes: string;
   setTrkNotes: (v: string) => void;
+  trkWarranty: string;
+  setTrkWarranty: (v: string) => void;
+  trkGuarantee: string;
+  setTrkGuarantee: (v: string) => void;
   onSave: (stageOverride?: string) => Promise<void>;
   onClose: () => void;
 }
@@ -103,6 +107,10 @@ export const DeliveryTrackModal: React.FC<DeliveryTrackModalProps> = ({
   setTrkUrl,
   trkNotes,
   setTrkNotes,
+  trkWarranty,
+  setTrkWarranty,
+  trkGuarantee,
+  setTrkGuarantee,
   onSave,
   onClose,
 }) => {
@@ -348,10 +356,12 @@ export const DeliveryTrackModal: React.FC<DeliveryTrackModalProps> = ({
                       <span className="text-[11px] text-slate-400 block">Tracking Number</span>
                       <div className="font-mono font-bold text-sky-300 mt-0.5">{trkNumber || 'Not Assigned Yet'}</div>
                     </div>
-                    {(trkInspection || trkInstallation) && (
+                    {(trkInspection || trkInstallation || trkWarranty || trkGuarantee) && (
                       <div className="pt-2 border-t border-slate-800 space-y-1 text-[11px] text-slate-300">
                         {trkInspection && <div>Inspection: <strong>{trkInspection}</strong></div>}
                         {trkInstallation && <div>Installation: <strong>{trkInstallation}</strong></div>}
+                        {trkWarranty && <div>Warranty: <strong>{trkWarranty}</strong></div>}
+                        {trkGuarantee && <div>Guarantee: <strong>{trkGuarantee}</strong></div>}
                       </div>
                     )}
 
@@ -414,6 +424,14 @@ export const DeliveryTrackModal: React.FC<DeliveryTrackModalProps> = ({
                 <div>
                   <label className="block font-semibold text-slate-300 mb-1">Installation Status</label>
                   <input type="text" value={trkInstallation} onChange={(e) => setTrkInstallation(e.target.value)} placeholder="e.g. Installed in Lab 1" className="w-full px-3 py-2 border border-slate-600 rounded-xl bg-slate-900 text-white" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-300 mb-1">Warranty Duration (Optional)</label>
+                  <input type="text" value={trkWarranty} onChange={(e) => setTrkWarranty(e.target.value)} placeholder="e.g. 2 Years (leave blank if N/A)" className="w-full px-3 py-2 border border-slate-600 rounded-xl bg-slate-900 text-white" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-300 mb-1">Guarantee Duration (Optional)</label>
+                  <input type="text" value={trkGuarantee} onChange={(e) => setTrkGuarantee(e.target.value)} placeholder="e.g. 1 Year (leave blank if N/A)" className="w-full px-3 py-2 border border-slate-600 rounded-xl bg-slate-900 text-white" />
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block font-semibold text-slate-300 mb-1">Tracking URL (Optional)</label>

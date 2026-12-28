@@ -248,6 +248,8 @@ export const RequestsPage: React.FC = () => {
   const [trkInspection, setTrkInspection] = useState('');
   const [trkInstallation, setTrkInstallation] = useState('');
   const [trkNotes, setTrkNotes] = useState('');
+  const [trkWarranty, setTrkWarranty] = useState('');
+  const [trkGuarantee, setTrkGuarantee] = useState('');
 
   // --- Edit Purchase Request State ---
   const [editingRequest, setEditingRequest] = useState<PurchaseItem | null>(null);
@@ -548,6 +550,8 @@ export const RequestsPage: React.FC = () => {
           courier_details: trkCourier.trim() || undefined,
           inspection_status: trkInspection.trim() || undefined,
           installation_status: trkInstallation.trim() || undefined,
+          warranty_duration: trkWarranty.trim() || undefined,
+          guarantee_duration: trkGuarantee.trim() || undefined,
           notes: trkNotes.trim() || undefined
         })
       });
@@ -1026,6 +1030,8 @@ export const RequestsPage: React.FC = () => {
                             setTrkInspection(req.inspection_status || '');
                             setTrkInstallation(req.installation_status || '');
                             setTrkNotes('');
+                            setTrkWarranty((req as any).warranty_duration || '');
+                            setTrkGuarantee((req as any).guarantee_duration || '');
                           }}
                           className="px-2.5 py-1 bg-cyan-50 hover:bg-cyan-100 text-cyan-800 rounded-lg text-[11px] font-semibold transition"
                         >
@@ -2006,6 +2012,10 @@ export const RequestsPage: React.FC = () => {
           setTrkUrl={setTrkUrl}
           trkNotes={trkNotes}
           setTrkNotes={setTrkNotes}
+          trkWarranty={trkWarranty}
+          setTrkWarranty={setTrkWarranty}
+          trkGuarantee={trkGuarantee}
+          setTrkGuarantee={setTrkGuarantee}
           onSave={handleDeliveryTrackingSubmit}
           onClose={() => setShowTrackingModal(null)}
         />
