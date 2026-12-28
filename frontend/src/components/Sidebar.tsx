@@ -16,6 +16,7 @@ import {
   Truck,
   Trash2,
   Wifi,
+  Sparkles,
   X
 } from 'lucide-react';
 import { triggerSelectionGreeting } from './effects/SelectionGreetingRobot';
@@ -33,6 +34,7 @@ export type PageId =
   | 'ewaste'
   | 'timetable'
   | 'ai'
+  | 'intelligence'
   | 'reports'
   | 'network'
   | 'users'
@@ -128,6 +130,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: 'AI Insights & Assistant',
       icon: Bot,
       roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'TECHNICIAN', 'HOD', 'PRINCIPAL']
+    },
+    {
+      id: 'intelligence' as PageId,
+      label: 'Smart Intelligence Hub',
+      icon: Sparkles,
+      roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'HOD', 'PRINCIPAL']
     },
     {
       id: 'reports' as PageId,
