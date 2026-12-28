@@ -1447,3 +1447,80 @@ class LabEquipmentItemCapacity(Base):
 
     laboratory = relationship("Laboratory")
     updated_by = relationship("User")
+
+
+class EquipmentReservation(Base):
+    """Smart Equipment Reservation & Booking with conflict checking."""
+    __tablename__ = "equipment_reservations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    asset_id = Column(Integer, ForeignKey("assets.id", ondelete="CASCADE"), index=True, nullable=False)
+    lab_id = Column(Integer, ForeignKey("laboratories.id", ondelete="CASCADE"), nullable=False)
+    reserved_by_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    booking_date = Column(String(20), index=True, nullable=False)  # YYYY-MM-DD
+    start_time = Column(String(10), nullable=False)  # HH:MM
+    end_time = Column(String(10), nullable=False)  # HH:MM
+    purpose = Column(Text, nullable=False)
+    status = Column(String(30), default="Confirmed", nullable=False)  # Confirmed, Returned, Cancelled
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    asset = relationship("Asset")
+    laboratory = relationship("Laboratory")
+    reserved_by = relationship("User")
+
+
+class MaintenanceSchedule(Base):
+    """Preventive Maintenance & Calibration Scheduler."""
+    __tablename__ = "maintenance_schedules"
+
+    id = Column(Integer, primary_key=True, index=True)
+    lab_id = Column(Integer, ForeignKey("laboratories.id", ondelete="CASCADE"), index=True, nullable=False)
+    asset_id = Column(Integer, ForeignKey("assets.id", ondelete="SET NULL"), nullable=True)
+    task_title = Column(String(160), nullable=False)
+    task_category = Column(String(80), default="Preventive Service", nullable=False)
+    frequency_days = Column(Integer, default=90, nullable=False)
+    next_due_date = Column(String(20), index=True, nullable=False)  # YYYY-MM-DD
+    last_completed_at = Column(DateTime, nullable=True)
+    assigned_to = Column(String(120), nullable=True)
+    notes = Column(Text, nullable=True)
+    created_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    laboratory = relationship("Laboratory")
+    asset = relationship("Asset")
+
+
+class StockAuditSession(Base):
+    """Physical QR Stock Audit session for a laboratory."""
+    __tablename__ = "stock_audit_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    audit_code = Column(String(50), unique=True, index=True, nullable=False)
+    lab_id = Column(Integer, ForeignKey("laboratories.id", ondelete="CASCADE"), nullable=False)
+    title = Column(String(160), nullable=False)
+    status = Column(String(30), default="In Progress", nullable=False)  # In Progress, Completed
+    started_by_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    expected_count = Column(Integer, default=0, nullable=False)
+    verified_count = Column(Integer, default=0, nullable=False)
+    started_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    completed_at = Column(DateTime, nullable=True)
+
+    laboratory = relationship("Laboratory")
+    started_by = relationship("User")
+    scans = relationship("StockAuditScan", back_populates="session", cascade="all, delete-orphan")
+
+
+class StockAuditScan(Base):
+    """Individual QR/Asset scan logged inside a StockAuditSession."""
+    __tablename__ = "stock_audit_scans"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(Integer, ForeignKey("stock_audit_sessions.id", ondelete="CASCADE"), index=True, nullable=False)
+    asset_id = Column(Integer, ForeignKey("assets.id", ondelete="CASCADE"), nullable=False)
+    asset_code = Column(String(80), nullable=False)
+    scan_status = Column(String(40), default="Verified", nullable=False)  # Verified, Wrong Lab
+    scanned_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    scanned_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    session = relationship("StockAuditSession", back_populates="scans")
+    asset = relationship("Asset")
