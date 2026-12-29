@@ -63,7 +63,7 @@ export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [role, setRole] = useState<'LAB_INSTRUCTOR' | 'TECHNICIAN'>('LAB_INSTRUCTOR');
+  const [role, setRole] = useState<'LAB_INSTRUCTOR'>('LAB_INSTRUCTOR');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [pendingOtpEmail, setPendingOtpEmail] = useState<string | null>(null);
@@ -618,11 +618,10 @@ export const LoginPage: React.FC = () => {
                   </label>
                   <select
                     value={role}
-                    onChange={(e) => setRole(e.target.value as any)}
+                    onChange={(e) => setRole(e.target.value as 'LAB_INSTRUCTOR')}
                     className="w-full px-3 py-2 bg-slate-50/90 border border-slate-300 text-xs text-slate-900 font-semibold rounded-xl outline-none focus:border-[#800B35] focus:ring-2 focus:ring-[#800B35]/20 shadow-xs"
                   >
                     <option value="LAB_INSTRUCTOR">Lab Instructor (Academic Staff)</option>
-                    <option value="TECHNICIAN">Technician / Technical Staff</option>
                   </select>
                   <p className="text-[10px] text-slate-500 font-medium mt-1">
                     * Executive roles (HOD, Principal, Administrator) are granted exclusively by the Administrator.

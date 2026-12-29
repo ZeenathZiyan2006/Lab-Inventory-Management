@@ -137,14 +137,14 @@ def register(
             detail="An account with this institutional email already exists."
         )
 
-    # Strictly block self-assignment of privileged roles
-    if payload.role in [UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL, UserRole.SERVER]:
+    # Strictly block self-assignment of privileged or disabled roles (only 6 active roles allowed)
+    if payload.role in [UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL, UserRole.SERVER, UserRole.TECHNICIAN]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="HOD, Principal, Admin, and Server roles can only be assigned by an authorized administrator."
+            detail="Only Lab Instructor self-registration is enabled. Other roles must be assigned by an authorized administrator."
         )
 
-    assigned_role = payload.role if payload.role in [UserRole.LAB_INSTRUCTOR, UserRole.TECHNICIAN] else UserRole.LAB_INSTRUCTOR
+    assigned_role = UserRole.LAB_INSTRUCTOR
 
     hashed_pw = get_password_hash(payload.password)
     new_user = User(
