@@ -1,37 +1,58 @@
+
+import logging
+
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import declarative_base, sessionmaker
+
 from app.core.config import settings, DEFAULT_SQLITE_URL
-import logging
 
 logger = logging.getLogger(__name__)
 
-# Normalize relative SQLite URL if provided in .env and configure fallback
 database_url = settings.DATABASE_URL
+
+# Normalize PostgreSQL connection URLs.
 if database_url.startswith("postgres://"):
-    database_url = database_url.replace("postgres://", "postgresql+psycopg2://", 1)
+    database_url = database_url.replace(
+        "postgres://",
+        "postgresql+psycopg2://",
+        1,
+    )
+elif database_url.startswith("postgresql://"):
+    database_url = database_url.replace(
+        "postgresql://",
+        "postgresql+psycopg2://",
+        1,
+    )
+
+is_sqlite = database_url.startswith("sqlite")
 
 def _build_sqlite_connect_args():
     return {"check_same_thread": False, "timeout": 30}
 
-connect_args = _build_sqlite_connect_args() if database_url.startswith("sqlite") else {}
+connect_args = _build_sqlite_connect_args() if is_sqlite else {}
 
+# Do not silently fall back to SQLite if PostgreSQL connection fails.
 try:
     engine = create_engine(
         database_url,
         connect_args=connect_args,
-        pool_pre_ping=True
+        pool_pre_ping=True,
     )
-    # Test connection
-    with engine.connect() as conn:
+
+    with engine.connect():
         pass
-    logger.info(f"Database connected successfully with {database_url.split('://')[0]}")
-except Exception as e:
-    logger.warning(f"Could not connect to {database_url}: {e}. Falling back to SQLite file storage.")
-    engine = create_engine(
-        DEFAULT_SQLITE_URL,
-        connect_args=_build_sqlite_connect_args(),
-        pool_pre_ping=True
+
+    logger.info(
+        "Database connection successful (%s).",
+        engine.dialect.name,
     )
+
+except Exception:
+    logger.exception(
+        "Database connection failed (%s). Application startup stopped.",
+        "SQLite" if is_sqlite else "PostgreSQL",
+    )
+    raise
 
 @event.listens_for(engine, "connect")
 def _set_sqlite_pragmas(dbapi_connection, _connection_record):
@@ -42,11 +63,16 @@ def _set_sqlite_pragmas(dbapi_connection, _connection_record):
             cursor.execute("PRAGMA busy_timeout=30000")
             cursor.execute("PRAGMA synchronous=NORMAL")
         except Exception as pragma_err:
-            logger.debug(f"SQLite pragma note: {pragma_err}")
+            logger.debug("SQLite pragma note: %s", pragma_err)
         finally:
             cursor.close()
 
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+SessionLocal = sessionmaker(
+    autocommit=False,
+    autoflush=False,
+    bind=engine,
+)
+
 Base = declarative_base()
 
 def get_db():

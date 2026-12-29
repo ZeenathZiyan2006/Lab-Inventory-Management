@@ -154,7 +154,12 @@ def run_safe_migrations(engine: Engine):
             current_cols = {c["name"] for c in inspector.get_columns(table_name)}
             for col_name, col_type in cols:
                 if col_name not in current_cols:
-                    pg_type = col_type.replace("DATETIME", "TIMESTAMP").replace("DEFAULT 1", "DEFAULT TRUE").replace("DEFAULT 0", "DEFAULT FALSE") if is_pg else col_type
+                    pg_type = col_type.replace("DATETIME", "TIMESTAMP") if is_pg else col_type
+
+                    if is_pg and col_type.startswith("BOOLEAN"):
+                        pg_type = pg_type.replace("DEFAULT 1", "DEFAULT TRUE")
+                        pg_type = pg_type.replace("DEFAULT 0", "DEFAULT FALSE")
+
                     try:
                         conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {pg_type}"))
                         logger.info(f"Safe migration: added {table_name}.{col_name}")

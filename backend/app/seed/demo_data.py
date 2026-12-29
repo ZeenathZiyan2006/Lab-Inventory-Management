@@ -14,27 +14,36 @@ from app.models.models import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("seed")
 
+
 def seed_database(reset: bool = False):
     if reset:
-        logger.info("Resetting all database tables with real SMVITM stock data...")
+        logger.warning("Explicit database reset requested.")
         Base.metadata.drop_all(bind=engine)
-    
+
     Base.metadata.create_all(bind=engine)
     db: Session = SessionLocal()
 
     try:
-        # Check if already seeded with genuine stock data
-        existing_dept = db.query(Department).first()
-        if existing_dept and not reset:
-            # Check if it has real assets count (> 50)
-            if db.query(Asset).count() > 50:
-                logger.info("Genuine SMVITM stock database already initialized. Skipping seed.")
-                return
+        # Never overwrite an existing database during normal startup.
+        existing_data = (
+            db.query(Department).first()
+            or db.query(User).first()
+            or db.query(Asset).first()
+        )
 
-        logger.info("Importing genuine SMVITM AI & DS Stock Verification Data...")
-        # Clear existing tables to ensure clean slate
-        Base.metadata.drop_all(bind=engine)
-        Base.metadata.create_all(bind=engine)
+        if existing_data and not reset:
+            logger.info(
+                "Existing database detected. "
+                "Skipping demo seed to protect existing records."
+            )
+            return
+
+        logger.info(
+            "Importing genuine SMVITM AI & DS Stock Verification Data..."
+        )
+
+        # Continue with the existing department and lab creation below.
+
 
         # =========================================================================
         # 1. DEPARTMENTS

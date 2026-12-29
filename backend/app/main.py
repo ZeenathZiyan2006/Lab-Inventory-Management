@@ -34,20 +34,29 @@ from app.api.equipment_transfers import router as equipment_transfers_router
 
 logger = logging.getLogger("uvicorn")
 
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: ensure tables and seed demo data
     logger.info("Initializing database tables...")
+
     Base.metadata.create_all(bind=engine)
     run_safe_migrations(engine)
-    try:
-        seed_database(reset=False)
-        ensure_exchange_accounts()
-        ensure_master_workflow_examples()
-    except Exception as e:
-        logger.warning(f"Seed initialization note: {e}")
+
+    if settings.SEED_DEMO_DATA:
+        logger.info("Demo data seeding is enabled.")
+        try:
+            seed_database(reset=False)
+            ensure_exchange_accounts()
+            ensure_master_workflow_examples()
+        except Exception as e:
+            logger.warning("Seed initialization note: %s", e)
+    else:
+        logger.info("Demo data seeding is disabled.")
+
     yield
-    # Shutdown
+
+    logger.info("Application shutdown complete.")
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -91,8 +100,7 @@ async def add_security_headers(request, call_next):
 # CORS Middleware (Supports localhost, local network Wi-Fi IP, and college lab subnets)
 app.add_middleware(
     CORSMiddleware,
-    allow_origin_regex=r"^https?://.*",
-    allow_origins=settings.CORS_ORIGINS,
+    allow_origins=settings.cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

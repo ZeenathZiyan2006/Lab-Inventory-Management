@@ -58,3 +58,6 @@ Thumbs.db
 # File uploads
 uploads/*
 !uploads/.gitkeep
+
+# Database backups
+*.bak
