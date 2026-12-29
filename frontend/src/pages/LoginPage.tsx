@@ -63,7 +63,7 @@ export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [role, setRole] = useState<'LAB_INSTRUCTOR'>('LAB_INSTRUCTOR');
+  const [role, setRole] = useState<'LAB_INSTRUCTOR' | 'HOD' | 'PRINCIPAL' | 'ADMIN' | 'SERVER' | 'EXTERNAL_HOD'>('LAB_INSTRUCTOR');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [pendingOtpEmail, setPendingOtpEmail] = useState<string | null>(null);
@@ -223,11 +223,8 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  const setDemoUser = (demoName: string, demoEmail: string, demoPass: string) => {
-    setFullName(demoName);
-    setEmail(demoEmail);
-    setPassword(demoPass);
-    setConfirmPassword(demoPass);
+  const selectRoleOnly = (selectedRole: 'LAB_INSTRUCTOR' | 'HOD' | 'PRINCIPAL' | 'ADMIN' | 'SERVER' | 'EXTERNAL_HOD') => {
+    setRole(selectedRole);
     setError(null);
   };
 
@@ -611,20 +608,25 @@ export const LoginPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* 4. Role Selection (Safe defaults for academic staff) */}
+                {/* 4. Role Selection (All 6 institutional roles visible; privileged roles enforced server-side) */}
                 <div>
                   <label className="block text-xs font-bold text-slate-800 mb-1">
                     Requested Staff Role
                   </label>
                   <select
                     value={role}
-                    onChange={(e) => setRole(e.target.value as 'LAB_INSTRUCTOR')}
+                    onChange={(e) => setRole(e.target.value as any)}
                     className="w-full px-3 py-2 bg-slate-50/90 border border-slate-300 text-xs text-slate-900 font-semibold rounded-xl outline-none focus:border-[#800B35] focus:ring-2 focus:ring-[#800B35]/20 shadow-xs"
                   >
                     <option value="LAB_INSTRUCTOR">Lab Instructor (Academic Staff)</option>
+                    <option value="HOD">HOD (Head of Department)</option>
+                    <option value="PRINCIPAL">Principal</option>
+                    <option value="ADMIN">Admin</option>
+                    <option value="SERVER">Server / Controller</option>
+                    <option value="EXTERNAL_HOD">External HOD</option>
                   </select>
                   <p className="text-[10px] text-slate-500 font-medium mt-1">
-                    * Executive roles (HOD, Principal, Administrator) are granted exclusively by the Administrator.
+                    * Executive roles (HOD, Principal, Administrator, Server) require Admin assignment on the server.
                   </p>
                 </div>
 
@@ -673,27 +675,25 @@ export const LoginPage: React.FC = () => {
               </form>
             )}
 
-            {/* 5. OR Divider & Development Test Accounts (DEV mode only — stripped from production build) */}
-            {import.meta.env.DEV && (
-              <>
-                <div className="relative my-3 text-center">
-                  <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-slate-200" />
-                  </div>
-                  <span className="relative bg-white px-3 text-[11px] font-semibold text-slate-400 tracking-wider uppercase">
-                    OR
-                  </span>
-                </div>
+            {/* 5. OR Divider & Role-Based Access (Visible on all systems; never auto-fills email or password) */}
+            <div className="relative my-3 text-center">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-slate-200" />
+              </div>
+              <span className="relative bg-white px-3 text-[11px] font-semibold text-slate-400 tracking-wider uppercase">
+                OR
+              </span>
+            </div>
 
-                <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200/90 p-2 shadow-inner">
+            <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200/90 p-2 shadow-inner">
                 <button
                   type="button"
                   onClick={() => setDemoOpen(!demoOpen)}
                   className="w-full flex items-center justify-between text-left focus:outline-none"
                 >
                   <div className="flex items-center space-x-2 text-xs font-semibold text-slate-700">
-                    <FlaskConical className="h-3.5 w-3.5 text-slate-500" />
-                    <span>Development Test Accounts</span>
+                    <ShieldCheck className="h-3.5 w-3.5 text-slate-500" />
+                    <span>Role-Based Access</span>
                   </div>
                   {demoOpen ? (
                     <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
@@ -707,8 +707,8 @@ export const LoginPage: React.FC = () => {
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                       <button
                         type="button"
-                        onClick={() => setDemoUser('Chitrakala', 'instructor@sode-edu.in', 'Demo@123')}
-                        className="px-2 py-1 bg-[#E0F2FE] hover:bg-[#BAE6FD] text-[#0369A1] border border-[#BAE6FD] rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left"
+                        onClick={() => selectRoleOnly('LAB_INSTRUCTOR')}
+                        className={`px-2 py-1 bg-[#E0F2FE] hover:bg-[#BAE6FD] text-[#0369A1] border rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left ${role === 'LAB_INSTRUCTOR' ? 'border-[#0369A1] ring-1 ring-[#0369A1]/40' : 'border-[#BAE6FD]'}`}
                       >
                         <FlaskConical className="h-3 w-3 flex-shrink-0" />
                         <span className="truncate">Instructor</span>
@@ -716,8 +716,8 @@ export const LoginPage: React.FC = () => {
 
                       <button
                         type="button"
-                        onClick={() => setDemoUser('Tejaswini H', 'hod.aids@sode-edu.in', 'Demo@123')}
-                        className="px-2 py-1 bg-[#DCFCE7] hover:bg-[#BBF7D0] text-[#15803D] border border-[#BBF7D0] rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left"
+                        onClick={() => selectRoleOnly('HOD')}
+                        className={`px-2 py-1 bg-[#DCFCE7] hover:bg-[#BBF7D0] text-[#15803D] border rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left ${role === 'HOD' ? 'border-[#15803D] ring-1 ring-[#15803D]/40' : 'border-[#BBF7D0]'}`}
                       >
                         <UserCheck className="h-3 w-3 flex-shrink-0" />
                         <span className="truncate">HOD</span>
@@ -725,8 +725,8 @@ export const LoginPage: React.FC = () => {
 
                       <button
                         type="button"
-                        onClick={() => setDemoUser('Dr. Nagaraj Bhat', 'principal@sode-edu.in', 'Demo@123')}
-                        className="px-2 py-1 bg-[#FFE4E6] hover:bg-[#FECDD3] text-[#9F1239] border border-[#FECDD3] rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left"
+                        onClick={() => selectRoleOnly('PRINCIPAL')}
+                        className={`px-2 py-1 bg-[#FFE4E6] hover:bg-[#FECDD3] text-[#9F1239] border rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left ${role === 'PRINCIPAL' ? 'border-[#9F1239] ring-1 ring-[#9F1239]/40' : 'border-[#FECDD3]'}`}
                       >
                         <Award className="h-3 w-3 flex-shrink-0" />
                         <span className="truncate">Principal</span>
@@ -734,8 +734,8 @@ export const LoginPage: React.FC = () => {
 
                       <button
                         type="button"
-                        onClick={() => setDemoUser('Thrisha', 'admin@sode-edu.in', 'Demo@123')}
-                        className="px-2 py-1 bg-[#F3E8FF] hover:bg-[#E9D5FF] text-[#6B21A8] border border-[#E9D5FF] rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left"
+                        onClick={() => selectRoleOnly('ADMIN')}
+                        className={`px-2 py-1 bg-[#F3E8FF] hover:bg-[#E9D5FF] text-[#6B21A8] border rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left ${role === 'ADMIN' ? 'border-[#6B21A8] ring-1 ring-[#6B21A8]/40' : 'border-[#E9D5FF]'}`}
                       >
                         <KeyRound className="h-3 w-3 flex-shrink-0" />
                         <span className="truncate">Admin</span>
@@ -743,8 +743,8 @@ export const LoginPage: React.FC = () => {
 
                       <button
                         type="button"
-                        onClick={() => setDemoUser('Server (Lab Controller)', 'server@sode-edu.in', 'Demo@123')}
-                        className="px-2 py-1 bg-[#CCFBF1] hover:bg-[#99F6E4] text-[#0F766E] border border-[#99F6E4] rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left"
+                        onClick={() => selectRoleOnly('SERVER')}
+                        className={`px-2 py-1 bg-[#CCFBF1] hover:bg-[#99F6E4] text-[#0F766E] border rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left ${role === 'SERVER' ? 'border-[#0F766E] ring-1 ring-[#0F766E]/40' : 'border-[#99F6E4]'}`}
                       >
                         <Server className="h-3 w-3 flex-shrink-0 text-[#0D9488]" />
                         <span className="truncate">Server / Controller</span>
@@ -752,8 +752,8 @@ export const LoginPage: React.FC = () => {
 
                       <button
                         type="button"
-                        onClick={() => setDemoUser('External HOD', 'external.hod@sode-edu.in', 'Demo@123')}
-                        className="px-2 py-1 bg-[#ECFEFF] hover:bg-[#CFFAFE] text-[#0E7490] border border-[#A5F3FC] rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left"
+                        onClick={() => selectRoleOnly('EXTERNAL_HOD')}
+                        className={`px-2 py-1 bg-[#ECFEFF] hover:bg-[#CFFAFE] text-[#0E7490] border rounded-lg text-[11px] font-semibold flex items-center space-x-1.5 transition text-left ${role === 'EXTERNAL_HOD' ? 'border-[#0E7490] ring-1 ring-[#0E7490]/40' : 'border-[#A5F3FC]'}`}
                       >
                         <Package className="h-3 w-3 flex-shrink-0" />
                         <span className="truncate">External HOD</span>
@@ -762,8 +762,6 @@ export const LoginPage: React.FC = () => {
                   </div>
                 )}
             </div>
-              </>
-            )}
           </div>
 
           {/* 7. Card Footer: Security & Role Compliance */}
