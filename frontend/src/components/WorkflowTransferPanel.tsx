@@ -238,6 +238,8 @@ export const WorkflowTransferPanel: React.FC<Props> = ({ mode }) => {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [expandedIds, setExpandedIds] = useState<Record<number, boolean>>({});
+  const [highlightedId, setHighlightedId] = useState<number | null>(null);
+  const [pendingFocusCode, setPendingFocusCode] = useState<string | null>(null);
 
   // Reject modal state
   const [rejectTarget, setRejectTarget] = useState<{
@@ -503,6 +505,70 @@ export const WorkflowTransferPanel: React.FC<Props> = ({ mode }) => {
     }
   };
 
+  useEffect(() => {
+    const captureDeepLink = (detail: any) => {
+      if (!detail) return;
+      const code =
+        detail.code ||
+        (`${detail.title || ''} ${detail.message || ''}`.match(/\b((?:EXT|INT)-[A-Z0-9-]+)\b/i)?.[1] || '').toUpperCase();
+      if (code && code.startsWith(mode === 'EXTERNAL' ? 'EXT-' : 'INT-')) {
+        setPendingFocusCode(code);
+      }
+    };
+
+    try {
+      const raw = sessionStorage.getItem('smvitm_pending_open');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.ts && Date.now() - parsed.ts < 10000) {
+          captureDeepLink(parsed);
+        }
+      }
+    } catch {
+      // Ignore parse errors
+    }
+
+    const onOpen = (ev: Event) => captureDeepLink((ev as CustomEvent).detail || {});
+    window.addEventListener('smvitm-open-item', onOpen);
+    window.addEventListener('smvitm-open-transfer', onOpen);
+    return () => {
+      window.removeEventListener('smvitm-open-item', onOpen);
+      window.removeEventListener('smvitm-open-transfer', onOpen);
+    };
+  }, [mode]);
+
+  useEffect(() => {
+    if (!pendingFocusCode || transfers.length === 0) return;
+    const match = transfers.find((t) => t.transfer_code.toUpperCase() === pendingFocusCode.toUpperCase());
+    if (!match) return;
+    if (canActOn(match)) {
+      setTab('pending');
+    } else if (
+      match.exchange_type === 'TEMPORARY_BORROWING' &&
+      (match.status === 'ACTIVE_BORROWING' ||
+        match.status === 'RETURN_REQUESTED' ||
+        match.status === 'PENDING_RETURN_RECEIPT')
+    ) {
+      setTab('borrowing');
+    } else {
+      setTab('history');
+    }
+    setExpandedIds((prev) => ({ ...prev, [match.id]: true }));
+    setHighlightedId(match.id);
+    setPendingFocusCode(null);
+    try {
+      sessionStorage.removeItem('smvitm_pending_open');
+    } catch {
+      // Ignore storage errors
+    }
+    setTimeout(() => {
+      const el = document.getElementById(`transfer-card-${match.id}`);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 150);
+    setTimeout(() => setHighlightedId((cur) => (cur === match.id ? null : cur)), 5000);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingFocusCode, transfers]);
+
   const toggleExpand = (id: number) => {
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
@@ -518,8 +584,13 @@ export const WorkflowTransferPanel: React.FC<Props> = ({ mode }) => {
 
     return (
       <div
+        id={`transfer-card-${tr.id}`}
         key={tr.id}
-        className="rounded-2xl border border-slate-700/80 bg-[#0d1629] p-5 shadow-lg space-y-4"
+        className={`rounded-2xl border bg-[#0d1629] p-5 shadow-lg space-y-4 transition-all duration-300 ${
+          highlightedId === tr.id
+            ? 'border-cyan-400 ring-2 ring-cyan-400/60 shadow-[0_0_28px_rgba(34,211,238,0.35)]'
+            : 'border-slate-700/80'
+        }`}
       >
         {/* Top Row */}
         <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">

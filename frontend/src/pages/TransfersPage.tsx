@@ -239,26 +239,56 @@ export const TransfersPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const onOpenTransfer = (ev: Event) => {
-      const detail = (ev as CustomEvent).detail || {};
-      const msg = `${detail.title || ''} ${detail.message || ''}`;
+    const applyDeepLink = (detail: any) => {
+      if (!detail) return;
+      const msg = `${detail.code || ''} ${detail.title || ''} ${detail.message || ''}`;
+      const upper = msg.toUpperCase();
+      if (upper.includes('EXT-') || upper.includes('EXTERNAL')) {
+        setExchangeTab('external');
+        return;
+      }
+      if (upper.includes('INT-') || upper.includes('INTERNAL')) {
+        setExchangeTab('internal');
+        return;
+      }
       const match = msg.match(/TRF-[A-Z0-9-]+/i);
       const reqNo = match ? match[0] : null;
-      const found = reqNo
-        ? transfers.find((t) => t.request_number === reqNo)
-        : transfers.find((t) => t.status === 'Pending Approval' || t.status === 'Awaiting Approval');
-      if (found) {
-        if (isApprover) {
-          setShowApprovalModal(found);
-          setApprovalDecision('Approved');
-          setApprovalError('');
-        } else {
-          setSelectedDetail(found);
+      if (reqNo || (detail.title || '').toLowerCase().includes('inter-lab transfer')) {
+        setExchangeTab('classic');
+        const found = reqNo
+          ? transfers.find((t) => t.request_number === reqNo)
+          : transfers.find((t) => t.status === 'Pending Approval' || t.status === 'Awaiting Approval');
+        if (found) {
+          if (isApprover) {
+            setShowApprovalModal(found);
+            setApprovalDecision('Approved');
+            setApprovalError('');
+          } else {
+            setSelectedDetail(found);
+          }
         }
       }
     };
+
+    try {
+      const rawPending = sessionStorage.getItem('smvitm_pending_open');
+      if (rawPending) {
+        const parsed = JSON.parse(rawPending);
+        if (parsed?.ts && Date.now() - parsed.ts < 10000) {
+          applyDeepLink(parsed);
+        }
+      }
+    } catch {
+      // Ignore parse errors
+    }
+
+    const onOpenTransfer = (ev: Event) => applyDeepLink((ev as CustomEvent).detail || {});
     window.addEventListener('smvitm-open-transfer', onOpenTransfer);
-    return () => window.removeEventListener('smvitm-open-transfer', onOpenTransfer);
+    window.addEventListener('smvitm-open-item', onOpenTransfer);
+    return () => {
+      window.removeEventListener('smvitm-open-transfer', onOpenTransfer);
+      window.removeEventListener('smvitm-open-item', onOpenTransfer);
+    };
   }, [transfers, isApprover]);
 
   // Global Escape key listener to close active transfer modals

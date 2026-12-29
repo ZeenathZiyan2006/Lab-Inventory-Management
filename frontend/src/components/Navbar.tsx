@@ -40,6 +40,9 @@ interface DispatchedEmail {
   sent_at: string;
   status: string;
   notification_id: number;
+  is_read?: boolean;
+  category?: string;
+  reference_code?: string | null;
 }
 
 interface NavbarProps {
@@ -145,18 +148,26 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenQRScanner, onToggleMobileS
     try {
       await apiRequest(`/notifications/${id}/read`, { method: 'PUT' });
       setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n));
+      setEmails(prev => prev.map(e => e.notification_id === id ? { ...e, is_read: true } : e));
     } catch (err) {
       console.error(err);
     }
   };
 
   const markAllRead = async () => {
-    for (const n of notifications.filter(item => !item.is_read)) {
-      await markAsRead(n.id);
+    try {
+      await apiRequest('/notifications/mark-all-read', { method: 'PUT' });
+      setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
+      setEmails(prev => prev.map(e => ({ ...e, is_read: true })));
+    } catch {
+      for (const n of notifications.filter(item => !item.is_read)) {
+        await markAsRead(n.id);
+      }
     }
   };
 
   const unreadCount = notifications.filter(n => !n.is_read).length;
+  const unreadEmailCount = emails.filter(e => !e.is_read).length;
 
   // Handle ESC key to dismiss overlays
   useEffect(() => {
@@ -193,30 +204,94 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenQRScanner, onToggleMobileS
     );
   };
 
-  const navigateFromLink = (link?: string) => {
-    const clean = (link || '/transfers').replace(/^\/+/, '').split('?')[0].split('#')[0] || 'transfers';
-    if (onNavigate) {
-      onNavigate(clean);
-    } else {
-      window.location.href = `/${clean}`;
+  const extractCode = (title?: string, message?: string): string | null => {
+    const m = `${title || ''} ${message || ''}`.match(/\b((?:EXT|INT|TRF|EXCH|PO|PR|FLT|EW)-[A-Z0-9-]+)\b/i);
+    return m ? m[1].toUpperCase() : null;
+  };
+
+  const resolveTargetPage = (item: { title?: string; message?: string; link?: string }): string => {
+    const raw = (item.link || '').replace(/^\/+/, '').split('?')[0].split('#')[0].toLowerCase();
+    const text = `${item.title || ''} ${item.message || ''}`.toLowerCase();
+    const validPages = new Set([
+      'dashboard', 'labs', 'inventory', 'computer_sets', 'faults',
+      'exchange', 'transfers', 'requests', 'lifecycle', 'ewaste',
+      'timetable', 'ai', 'intelligence', 'reports', 'network', 'users', 'audit'
+    ]);
+    if (raw === 'exchange' || text.includes('exch-')) return 'transfers';
+    if (validPages.has(raw)) return raw;
+    if (raw.startsWith('network') || text.includes('network policy')) return 'network';
+    if (raw.startsWith('purchase') || raw.startsWith('request') || text.includes('purchase')) return 'requests';
+    if (raw.startsWith('fault') || raw.startsWith('repair') || text.includes('fault')) return 'faults';
+    if (raw.startsWith('ewaste') || text.includes('e-waste')) return 'ewaste';
+    if (raw.startsWith('inventor') || raw.startsWith('asset')) return 'inventory';
+    if (raw.startsWith('lifecycle')) return 'lifecycle';
+    return 'transfers';
+  };
+
+  const getOpenLabel = (item: { title?: string; message?: string; link?: string } | null): string => {
+    if (!item) return 'Open';
+    const text = `${item.title || ''} ${item.message || ''}`.toLowerCase();
+    if (isNetworkAlertToast(item)) return 'View Alert';
+    if (text.includes('ext-') || text.includes('external')) return 'Open External Transfer';
+    if (text.includes('int-') || text.includes('internal')) return 'Open Internal Transfer';
+    if (text.includes('exch-')) return 'Open Exchange';
+    if (text.includes('purchase') || (item.link || '').includes('requests')) return 'Open Purchase Request';
+    if (text.includes('fault') || text.includes('repair') || (item.link || '').includes('faults')) return 'Open Fault';
+    if (text.includes('e-waste') || (item.link || '').includes('ewaste')) return 'Open E-Waste';
+    return 'Open Request';
+  };
+
+  const openParticularItem = (item: {
+    notification_id?: number;
+    title?: string;
+    message?: string;
+    link?: string;
+    code?: string | null;
+  }) => {
+    if (item.notification_id) {
+      markAsRead(item.notification_id);
     }
+    const code = item.code || extractCode(item.title, item.message);
+    const targetPage = resolveTargetPage(item);
+    const payload = {
+      title: item.title || '',
+      message: item.message || '',
+      link: item.link || `/${targetPage}`,
+      code,
+      targetPage,
+      ts: Date.now(),
+    };
+    try {
+      sessionStorage.setItem('smvitm_pending_open', JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota issues
+    }
+    setShowEmailModal(false);
+    setShowNotifications(false);
+    setActiveAlertToast(null);
+    if (onNavigate) {
+      onNavigate(targetPage);
+    } else {
+      window.location.href = `/${targetPage}`;
+    }
+    setTimeout(() => {
+      if (isNetworkAlertToast(item)) {
+        window.dispatchEvent(new CustomEvent('smvitm-view-network-alert', { detail: payload }));
+      } else {
+        window.dispatchEvent(new CustomEvent('smvitm-open-item', { detail: payload }));
+        window.dispatchEvent(new CustomEvent('smvitm-open-transfer', { detail: payload }));
+      }
+    }, 100);
   };
 
   const handleOpenToastAction = () => {
     if (!activeAlertToast) return;
-    const toast = activeAlertToast;
-    setActiveAlertToast(null);
-    if (isNetworkAlertToast(toast)) {
-      if (onNavigate) onNavigate('network');
-      setTimeout(() => {
-        window.dispatchEvent(new CustomEvent('smvitm-view-network-alert', { detail: toast }));
-      }, 60);
-    } else {
-      navigateFromLink(toast.link || '/transfers');
-      setTimeout(() => {
-        window.dispatchEvent(new CustomEvent('smvitm-open-transfer', { detail: toast }));
-      }, 120);
-    }
+    openParticularItem({
+      notification_id: activeAlertToast.id,
+      title: activeAlertToast.title,
+      message: activeAlertToast.message,
+      link: activeAlertToast.link,
+    });
   };
 
   const getRoleLabel = (role: UserRole) => {
@@ -317,11 +392,15 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenQRScanner, onToggleMobileS
               title="Official Institutional Webmail Inbox (Live Email Log)"
             >
               <Mail className="h-5 w-5 text-cyan-400 group-hover:scale-110 transition" />
-              {emails.length > 0 && (
-                <span className="absolute -top-1 -right-1 h-5 w-5 bg-gradient-to-r from-cyan-500 to-blue-500 text-slate-950 rounded-full text-[10px] flex items-center justify-center font-black shadow-[0_0_10px_#00F0FF]">
-                  {emails.length}
+              {unreadEmailCount > 0 ? (
+                <span className="absolute -top-1 -right-1 h-5 w-5 bg-gradient-to-r from-cyan-400 to-blue-500 text-slate-950 rounded-full text-[10px] flex items-center justify-center font-black shadow-[0_0_10px_#00F0FF] animate-pulse">
+                  {unreadEmailCount > 99 ? '99+' : unreadEmailCount}
                 </span>
-              )}
+              ) : emails.length > 0 ? (
+                <span className="absolute -top-1 -right-1 h-4 w-4 bg-slate-700 text-cyan-200 border border-cyan-500/40 rounded-full text-[9px] flex items-center justify-center font-bold">
+                  {emails.length > 99 ? '99' : emails.length}
+                </span>
+              ) : null}
             </button>
 
             {/* Notifications Bell */}
@@ -364,16 +443,29 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenQRScanner, onToggleMobileS
                       notifications.map(n => (
                         <div
                           key={n.id}
-                          onClick={() => markAsRead(n.id)}
-                          className={`p-3 text-xs cursor-pointer hover:bg-cyan-950/30 transition ${!n.is_read ? 'bg-cyan-950/20 font-medium' : ''}`}
+                          onClick={() => openParticularItem({
+                            notification_id: n.id,
+                            title: n.title,
+                            message: n.message,
+                            link: n.link,
+                          })}
+                          className={`p-3 text-xs cursor-pointer hover:bg-cyan-950/40 transition border-l-2 ${!n.is_read ? 'bg-cyan-950/25 border-l-cyan-400 font-medium' : 'border-l-transparent'}`}
                         >
-                          <div className="flex justify-between items-start mb-1">
+                          <div className="flex justify-between items-start mb-1 gap-2">
                             <span className="font-semibold text-slate-100">{n.title}</span>
-                            <span className="text-[10px] text-slate-400">
+                            <span className="text-[10px] text-slate-400 shrink-0">
                               {new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                             </span>
                           </div>
                           <p className="text-slate-300 leading-relaxed text-[11px]">{n.message}</p>
+                          <div className="mt-1.5 flex items-center justify-between">
+                            <span className="text-[10px] text-cyan-300 font-semibold inline-flex items-center gap-1">
+                              {getOpenLabel(n)} <ExternalLink className="h-2.5 w-2.5" />
+                            </span>
+                            {!n.is_read && (
+                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 font-bold">NEW</span>
+                            )}
+                          </div>
                         </div>
                       ))
                     )}
@@ -466,7 +558,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenQRScanner, onToggleMobileS
                   onClick={handleOpenToastAction}
                   className="px-3.5 py-1.5 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold text-xs rounded-xl transition shadow-[0_0_12px_rgba(16,185,129,0.4)] active:scale-95 flex items-center space-x-1"
                 >
-                  <span>{isNetworkAlertToast(activeAlertToast) ? 'View Alert' : 'Open Transfers'}</span>
+                  <span>{getOpenLabel(activeAlertToast)}</span>
                   <ExternalLink className="h-3.5 w-3.5 ml-1" />
                 </button>
               </div>
@@ -500,6 +592,15 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenQRScanner, onToggleMobileS
                 </div>
               </div>
               <div className="flex items-center space-x-2">
+                {unreadEmailCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={markAllRead}
+                    className="px-2.5 py-1 text-[10px] font-bold text-cyan-300 hover:text-cyan-200 bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 rounded-lg transition"
+                  >
+                    Mark all read ({unreadEmailCount})
+                  </button>
+                )}
                 <button
                   onClick={loadEmails}
                   className="p-1.5 text-slate-300 hover:text-cyan-300 hover:bg-slate-800 rounded-lg transition"
@@ -523,18 +624,41 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenQRScanner, onToggleMobileS
                 <div className="text-center py-12 text-slate-400 space-y-2">
                   <Inbox className="h-10 w-10 mx-auto text-slate-500 stroke-1" />
                   <p className="font-semibold text-slate-300">No Institutional Emails In Box</p>
-                  <p className="text-[11px] text-slate-500">Emails dispatched upon transfer submission and approvals will appear here live.</p>
+                  <p className="text-[11px] text-slate-500">All requests, approvals, and alerts sent to your account will appear here live.</p>
                 </div>
               ) : (
                 emails.map((email) => (
                   <div
                     key={email.id}
-                    className="p-4 rounded-2xl bg-[#09142B]/90 border border-cyan-500/20 hover:border-cyan-400/50 transition shadow-sm space-y-2"
+                    onClick={() => openParticularItem({
+                      notification_id: email.notification_id,
+                      title: email.subject,
+                      message: email.body,
+                      link: email.link,
+                      code: email.reference_code,
+                    })}
+                    className={`p-4 rounded-2xl border transition shadow-sm space-y-2 cursor-pointer ${
+                      !email.is_read
+                        ? 'bg-[#0b1b3a] border-cyan-400/60 hover:border-cyan-300 shadow-[0_0_16px_rgba(0,240,255,0.12)]'
+                        : 'bg-[#09142B]/90 border-cyan-500/20 hover:border-cyan-400/50'
+                    }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-[10px] text-cyan-400 font-bold bg-[#071F38] px-2 py-0.5 rounded border border-cyan-500/30">
-                        {email.status}
-                      </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {!email.is_read && (
+                          <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-emerald-400 text-slate-950">
+                            NEW
+                          </span>
+                        )}
+                        <span className="font-mono text-[10px] text-cyan-300 font-bold bg-[#071F38] px-2 py-0.5 rounded border border-cyan-500/30">
+                          {email.category || 'Alert'}
+                        </span>
+                        {email.reference_code && (
+                          <span className="font-mono text-[10px] text-purple-200 font-bold bg-purple-500/15 px-2 py-0.5 rounded border border-purple-400/30">
+                            {email.reference_code}
+                          </span>
+                        )}
+                      </div>
                       <span className="text-[10px] text-slate-400 font-mono">{email.sent_at}</span>
                     </div>
 
@@ -547,19 +671,25 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenQRScanner, onToggleMobileS
                       {email.body}
                     </div>
 
-                    <div className="flex items-center justify-between pt-1 text-[11px] text-slate-400">
-                      <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-400">
+                      <div className="truncate">
                         From: <span className="text-slate-200">{email.from_email}</span> &bull; To: <span className="text-slate-200">{email.to_email}</span>
                       </div>
                       <button
                         type="button"
-                        onClick={() => {
-                          setShowEmailModal(false);
-                          navigateFromLink(email.link || '/transfers');
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openParticularItem({
+                            notification_id: email.notification_id,
+                            title: email.subject,
+                            message: email.body,
+                            link: email.link,
+                            code: email.reference_code,
+                          });
                         }}
-                        className="px-3 py-1 bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-300 border border-cyan-500/40 rounded-lg font-bold transition flex items-center space-x-1 active:scale-95"
+                        className="px-3 py-1 bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-200 border border-cyan-400/50 rounded-lg font-bold transition flex items-center space-x-1 active:scale-95 shrink-0"
                       >
-                        <span>{isNetworkAlertToast({ title: email.subject, link: email.link }) ? 'View Alert' : 'Open Transfer'}</span>
+                        <span>{getOpenLabel({ title: email.subject, message: email.body, link: email.link })}</span>
                         <ExternalLink className="h-3 w-3" />
                       </button>
                     </div>
