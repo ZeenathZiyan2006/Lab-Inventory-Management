@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../services/api';
+import { WorkflowTransferPanel } from '../components/WorkflowTransferPanel';
 import {
   ArrowLeftRight,
   Plus,
@@ -145,6 +146,7 @@ interface BulkOption {
 
 export const TransfersPage: React.FC = () => {
   const { user } = useAuth();
+  const [exchangeTab, setExchangeTab] = useState<'classic' | 'internal' | 'external'>('internal');
   const [transfers, setTransfers] = useState<TransferItem[]>([]);
   const [labs, setLabs] = useState<Laboratory[]>([]);
   const [sourceAssets, setSourceAssets] = useState<AssetOption[]>([]);
@@ -524,6 +526,48 @@ export const TransfersPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
+
+      {/* Workflow Switcher */}
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-700/80 bg-[#0d1629] p-2">
+        <button
+          type="button"
+          onClick={() => setExchangeTab('internal')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+            exchangeTab === 'internal'
+              ? 'bg-cyan-600/25 text-cyan-200 border border-cyan-400/60'
+              : 'text-slate-300 hover:bg-slate-800/80 border border-transparent'
+          }`}
+        >
+          Internal Lab Exchange
+        </button>
+        <button
+          type="button"
+          onClick={() => setExchangeTab('external')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+            exchangeTab === 'external'
+              ? 'bg-purple-600/25 text-purple-200 border border-purple-400/60'
+              : 'text-slate-300 hover:bg-slate-800/80 border border-transparent'
+          }`}
+        >
+          External Lab Exchange
+        </button>
+        <button
+          type="button"
+          onClick={() => setExchangeTab('classic')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+            exchangeTab === 'classic'
+              ? 'bg-slate-700 text-white border border-slate-500'
+              : 'text-slate-300 hover:bg-slate-800/80 border border-transparent'
+          }`}
+        >
+          Classic Transfers
+        </button>
+      </div>
+
+      {exchangeTab === 'internal' && <WorkflowTransferPanel mode="INTERNAL" />}
+      {exchangeTab === 'external' && <WorkflowTransferPanel mode="EXTERNAL" />}
+
+      {exchangeTab === 'classic' && (<>
 
       {/* Header */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
@@ -1722,6 +1766,8 @@ export const TransfersPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      </>)}
 
     </div>
   );

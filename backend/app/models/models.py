@@ -1447,3 +1447,108 @@ class LabEquipmentItemCapacity(Base):
 
     laboratory = relationship("Laboratory")
     updated_by = relationship("User")
+
+
+class LabEquipmentTransfer(Base):
+    """
+    Strict state-machine Internal & External Lab Equipment Exchange Management.
+    - INTERNAL (same dept): Instructor -> Req HOD -> Recv Instructor -> Recv HOD -> Handover & Receipt -> COMPLETED (NO Principal!)
+    - EXTERNAL (diff dept): Instructor -> Req HOD -> Recv HOD -> Principal (Mandatory!) -> Recv Instructor -> Handover & Receipt -> COMPLETED
+    """
+    __tablename__ = "lab_equipment_transfers"
+
+    id = Column(Integer, primary_key=True, index=True)
+    transfer_code = Column(String(60), unique=True, index=True, nullable=False)
+    transfer_type = Column(String(20), index=True, nullable=False)  # INTERNAL | EXTERNAL
+
+    asset_id = Column(Integer, ForeignKey("assets.id", ondelete="RESTRICT"), index=True, nullable=False)
+    equipment_name = Column(String(200), nullable=False)
+    equipment_code = Column(String(100), nullable=False)
+
+    source_department_id = Column(Integer, ForeignKey("departments.id"), nullable=False)
+    source_lab_id = Column(Integer, ForeignKey("laboratories.id"), nullable=False)
+    destination_department_id = Column(Integer, ForeignKey("departments.id"), nullable=False)
+    destination_lab_id = Column(Integer, ForeignKey("laboratories.id"), nullable=False)
+
+    requested_by_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    reason = Column(Text, nullable=False)
+    remarks = Column(Text, nullable=True)
+    status = Column(String(60), index=True, nullable=False)
+
+    # External Lab Exchange extensions (unused / default for INTERNAL transfers)
+    exchange_type = Column(String(30), default="PERMANENT_TRANSFER", nullable=False)  # PERMANENT_TRANSFER | TEMPORARY_BORROWING
+    expected_return_date = Column(DateTime, nullable=True)
+
+    # Configurable Principal Approval (either HOD can mark required; cannot be downgraded once required)
+    requires_principal_approval = Column(Boolean, default=False, nullable=False)
+    principal_req_source = Column(String(120), nullable=True)
+    principal_req_set_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    principal_req_set_at = Column(DateTime, nullable=True)
+
+    # Ownership vs. physical location tracking for TEMPORARY_BORROWING
+    original_owner_department_id = Column(Integer, ForeignKey("departments.id"), nullable=True)
+    original_owner_lab_id = Column(Integer, ForeignKey("laboratories.id"), nullable=True)
+    borrowing_department_id = Column(Integer, ForeignKey("departments.id"), nullable=True)
+
+    # Return workflow tracking for TEMPORARY_BORROWING
+    return_requested_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    return_requested_at = Column(DateTime, nullable=True)
+    return_handover_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    return_handover_at = Column(DateTime, nullable=True)
+    return_receipt_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    return_receipt_at = Column(DateTime, nullable=True)
+    return_condition = Column(String(80), nullable=True)
+    return_remarks = Column(Text, nullable=True)
+    returned_at = Column(DateTime, nullable=True)
+
+    requesting_hod_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    receiving_instructor_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    receiving_hod_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    principal_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+
+    rejection_reason = Column(Text, nullable=True)
+
+    sender_confirmed_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    sender_confirmed_at = Column(DateTime, nullable=True)
+    receiver_confirmed_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    receiver_confirmed_at = Column(DateTime, nullable=True)
+
+    completed_at = Column(DateTime, default=None, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    asset = relationship("Asset")
+    source_department = relationship("Department", foreign_keys=[source_department_id])
+    destination_department = relationship("Department", foreign_keys=[destination_department_id])
+    source_lab = relationship("Laboratory", foreign_keys=[source_lab_id])
+    destination_lab = relationship("Laboratory", foreign_keys=[destination_lab_id])
+    requested_by = relationship("User", foreign_keys=[requested_by_id])
+    requesting_hod = relationship("User", foreign_keys=[requesting_hod_id])
+    receiving_instructor = relationship("User", foreign_keys=[receiving_instructor_id])
+    receiving_hod = relationship("User", foreign_keys=[receiving_hod_id])
+    principal = relationship("User", foreign_keys=[principal_id])
+    principal_req_set_by = relationship("User", foreign_keys=[principal_req_set_by_id])
+    sender_confirmed_by = relationship("User", foreign_keys=[sender_confirmed_by_id])
+    receiver_confirmed_by = relationship("User", foreign_keys=[receiver_confirmed_by_id])
+    return_requested_by = relationship("User", foreign_keys=[return_requested_by_id])
+    return_handover_by = relationship("User", foreign_keys=[return_handover_by_id])
+    return_receipt_by = relationship("User", foreign_keys=[return_receipt_by_id])
+    history = relationship("LabEquipmentTransferHistory", back_populates="transfer", cascade="all, delete-orphan")
+
+
+class LabEquipmentTransferHistory(Base):
+    """Immutable audit timeline for Internal & External Lab Equipment Transfers."""
+    __tablename__ = "lab_equipment_transfer_history"
+
+    id = Column(Integer, primary_key=True, index=True)
+    transfer_id = Column(Integer, ForeignKey("lab_equipment_transfers.id", ondelete="CASCADE"), index=True, nullable=False)
+    actor_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    actor_role = Column(String(40), nullable=False)
+    action = Column(String(120), nullable=False)
+    from_status = Column(String(60), nullable=True)
+    to_status = Column(String(60), nullable=False)
+    remarks = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    transfer = relationship("LabEquipmentTransfer", back_populates="history")
+    actor = relationship("User")

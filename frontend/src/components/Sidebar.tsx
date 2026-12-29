@@ -90,16 +90,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
       roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'TECHNICIAN']
     },
     {
-      id: 'exchange' as PageId,
-      label: 'Lab Equipment Exchange',
-      icon: Repeat,
-      roles: ['ADMIN', 'SERVER', 'HOD', 'PRINCIPAL', 'LAB_INSTRUCTOR', 'EXTERNAL_HOD']
-    },
-    {
       id: 'transfers' as PageId,
-      label: 'Inter-Lab Transfers',
+      label: 'Lab Exchange & Transfers',
       icon: ArrowLeftRight,
-      roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'HOD', 'PRINCIPAL']
+      roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'HOD', 'PRINCIPAL', 'EXTERNAL_HOD']
     },
     {
       id: 'requests' as PageId,
@@ -187,7 +181,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <nav className="space-y-1.5">
           {visibleItems.map(item => {
             const Icon = item.icon;
-            const isActive = currentPage === item.id;
+            const isActive =
+              currentPage === item.id ||
+              (item.id === 'transfers' && currentPage === 'exchange');
             return (
               <button
                 key={item.id}

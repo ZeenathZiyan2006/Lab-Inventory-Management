@@ -30,6 +30,7 @@ from app.api.lifecycle import router as lifecycle_router
 from app.api.network_monitor import router as network_monitor_router
 from app.api.computer_sets import router as computer_sets_router
 from app.api.intelligence import router as intelligence_router
+from app.api.equipment_transfers import router as equipment_transfers_router
 
 logger = logging.getLogger("uvicorn")
 
@@ -100,6 +101,7 @@ app.include_router(lifecycle_router, prefix="/api")
 app.include_router(network_monitor_router, prefix="/api")
 app.include_router(computer_sets_router, prefix="/api")
 app.include_router(intelligence_router, prefix="/api")
+app.include_router(equipment_transfers_router, prefix="/api")
 
 @app.get("/api/health", tags=["Health"])
 def health_check():
