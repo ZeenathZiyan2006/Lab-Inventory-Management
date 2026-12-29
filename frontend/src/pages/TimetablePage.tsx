@@ -28,9 +28,16 @@ interface TimetableSlot {
 
 export const TimetablePage: React.FC = () => {
   const { user } = useAuth();
-  const [selectedLab, setSelectedLab] = useState<number>(1);
+  const [selectedLab, setSelectedLab] = useState<number>(2);
   const [slots, setSlots] = useState<TimetableSlot[]>([]);
   const [loading, setLoading] = useState(false);
+
+  const labOptions = [
+    { id: 1, label: 'Core Computing (F106)' },
+    { id: 2, label: 'Networks & Web (F107, F108)' },
+    { id: 3, label: 'Applied AI & DL (F109)' },
+    { id: 4, label: 'Placement / Lab-8 (F110)' },
+  ];
 
   // Modal
   const [showBookModal, setShowBookModal] = useState(false);
@@ -127,27 +134,20 @@ export const TimetablePage: React.FC = () => {
 
         <div className="flex items-center space-x-2.5">
           {/* Lab Selector Toggle */}
-          <div className="flex bg-[#030816] p-1 rounded-xl text-xs font-semibold border border-cyan-500/30">
-            <button
-              onClick={() => setSelectedLab(1)}
-              className={`px-3.5 py-1.5 rounded-lg transition ${
-                selectedLab === 1
-                  ? 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white font-bold shadow-[0_0_10px_rgba(0,240,255,0.4)]'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              Lab 1 (AI & DL)
-            </button>
-            <button
-              onClick={() => setSelectedLab(2)}
-              className={`px-3.5 py-1.5 rounded-lg transition ${
-                selectedLab === 2
-                  ? 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white font-bold shadow-[0_0_10px_rgba(0,240,255,0.4)]'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              Lab 2 (Data Science)
-            </button>
+          <div className="flex flex-wrap bg-[#030816] p-1 rounded-xl text-xs font-semibold border border-cyan-500/30 gap-1">
+            {labOptions.map((lab) => (
+              <button
+                key={lab.id}
+                onClick={() => setSelectedLab(lab.id)}
+                className={`px-3 py-1.5 rounded-lg transition ${
+                  selectedLab === lab.id
+                    ? 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white font-bold shadow-[0_0_10px_rgba(0,240,255,0.4)]'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {lab.label}
+              </button>
+            ))}
           </div>
 
           {canBook && (

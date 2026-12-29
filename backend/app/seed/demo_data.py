@@ -870,60 +870,120 @@ def seed_database(reset: bool = False):
         db.flush()
 
         # =========================================================================
-        # 8. TIMETABLE SCHEDULE
+        # 8. TIMETABLE SCHEDULE — Official Odd Semester 2026-27 (Networks & Web Lab F107, F108)
+        # Lab in charge: Chithrakala
         # =========================================================================
         slots = [
             TimetableSlot(
-                lab_id=lab1.id,
+                lab_id=lab2.id,
                 day_of_week="Monday",
-                start_time="09:00",
-                end_time="11:00",
-                subject="Core Programming & DSA Lab",
-                batch_or_class="AIDS 3rd Sem - Batch A",
-                instructor_name="Chitrakala",
-                is_maintenance=False
+                start_time="11:10",
+                end_time="13:00",
+                subject="MATHS LAB (MAT101-1 SEM)",
+                batch_or_class="1 SEM",
+                instructor_name="Chithrakala (Lab In-charge)",
+                is_maintenance=False,
+                notes="Networks and Web Lab (F107, F108) • Odd Semester 2026-27 • 11.10-12.05 & 12.05-1.00",
             ),
             TimetableSlot(
                 lab_id=lab2.id,
-                day_of_week="Monday",
-                start_time="11:15",
-                end_time="13:15",
-                subject="Cloud Virtualization & Networks Lab",
-                batch_or_class="AIDS 5th Sem - Batch B",
-                instructor_name="Chitrakala",
-                is_maintenance=False
+                day_of_week="Tuesday",
+                start_time="11:10",
+                end_time="13:00",
+                subject="COMPUTER NETWORKS LAB (BCSL502-5CSE-C)",
+                batch_or_class="5CSE-C",
+                instructor_name="Ms. Yashaswini, Ms. Rukmini B, Ms. Ashwitha T",
+                is_maintenance=False,
+                notes="Networks and Web Lab (F107, F108) • Odd Semester 2026-27 • 11.10-12.05 & 12.05-1.00",
             ),
             TimetableSlot(
-                lab_id=lab3.id,
+                lab_id=lab2.id,
                 day_of_week="Tuesday",
-                start_time="09:00",
-                end_time="12:00",
-                subject="Deep Learning & Computer Vision Lab",
-                batch_or_class="AIDS 7th Sem - Batch A",
-                instructor_name="Chitrakala",
-                is_maintenance=False
+                start_time="13:55",
+                end_time="15:55",
+                subject="PYTHON PROGRAMMING LAB (1BPLC105B/205B -1 SEM)",
+                batch_or_class="1 SEM",
+                instructor_name="Dr. Deepika BV, Ms. Ranjani",
+                is_maintenance=False,
+                notes="Networks and Web Lab (F107, F108) • Odd Semester 2026-27 • 1.55-2.50 & 3.00-3.55 (Short break 2.50-3.00)",
             ),
             TimetableSlot(
                 lab_id=lab2.id,
                 day_of_week="Wednesday",
-                start_time="14:00",
-                end_time="16:00",
-                subject="Server Room Preventive Diagnostic Maintenance",
-                batch_or_class="Technician Team",
-                instructor_name="Technician",
-                is_maintenance=True,
-                notes="Diagnostic check on PSU and RAM modules in server room."
+                start_time="09:00",
+                end_time="10:50",
+                subject="COMPUTER NETWORKS LAB (BCSL502-5ML)",
+                batch_or_class="5ML",
+                instructor_name="Ms. Ashwini, Ms. Megha R, Dr. Vignesh S",
+                is_maintenance=False,
+                notes="Networks and Web Lab (F107, F108) • Odd Semester 2026-27 • 9.00-9.55 & 9.55-10.50",
             ),
             TimetableSlot(
-                lab_id=lab4.id,
-                day_of_week="Thursday",
-                start_time="10:00",
+                lab_id=lab2.id,
+                day_of_week="Wednesday",
+                start_time="11:10",
                 end_time="13:00",
-                subject="Placement Aptitude & Coding Assessment",
-                batch_or_class="Final Year AI & DS",
-                instructor_name="Chitrakala",
-                is_maintenance=False
-            )
+                subject="MATHS LAB (MAT101-1 SEM)",
+                batch_or_class="1 SEM",
+                instructor_name="Chithrakala (Lab In-charge)",
+                is_maintenance=False,
+                notes="Networks and Web Lab (F107, F108) • Odd Semester 2026-27 • 11.10-12.05 & 12.05-1.00",
+            ),
+            TimetableSlot(
+                lab_id=lab2.id,
+                day_of_week="Wednesday",
+                start_time="13:55",
+                end_time="15:55",
+                subject="DATA VISUALIZATION LAB (BAIL504-DS)",
+                batch_or_class="5DS",
+                instructor_name="Mr. Sunil SH, Dr. Shrivatsa TV, Dr. Tejaswini H",
+                is_maintenance=False,
+                notes="Networks and Web Lab (F107, F108) • Odd Semester 2026-27 • 1.55-2.50 & 3.00-3.55 (Short break 2.50-3.00)",
+            ),
+            TimetableSlot(
+                lab_id=lab2.id,
+                day_of_week="Thursday",
+                start_time="11:10",
+                end_time="13:00",
+                subject="DATA VISUALIZATION LAB (BAIL504-ML)",
+                batch_or_class="5ML",
+                instructor_name="Dr. Ganesh Prasad, Ms. Megha R, Dr. Vignesh S",
+                is_maintenance=False,
+                notes="Networks and Web Lab (F107, F108) • Odd Semester 2026-27 • 11.10-12.05 & 12.05-1.00",
+            ),
+            TimetableSlot(
+                lab_id=lab2.id,
+                day_of_week="Thursday",
+                start_time="15:00",
+                end_time="16:45",
+                subject="COMPUTER NETWORKS LAB (BCSL502-5CSE-A)",
+                batch_or_class="5CSE-A",
+                instructor_name="Ms. Rukmini B, Ms. Sowmya NH, Ms. Ranjani",
+                is_maintenance=False,
+                notes="Networks and Web Lab (F107, F108) • Odd Semester 2026-27 • 3.00-3.55 & 3.55-4.45",
+            ),
+            TimetableSlot(
+                lab_id=lab2.id,
+                day_of_week="Friday",
+                start_time="11:10",
+                end_time="13:00",
+                subject="COMPUTER NETWORKS LAB (BCSL502-5DS)",
+                batch_or_class="5DS",
+                instructor_name="Mr. Sarvesh Rao, Mr. Balachandra Jogi, Ms. Shalaka",
+                is_maintenance=False,
+                notes="Networks and Web Lab (F107, F108) • Odd Semester 2026-27 • 11.10-12.05 & 12.05-1.00",
+            ),
+            TimetableSlot(
+                lab_id=lab2.id,
+                day_of_week="Friday",
+                start_time="13:55",
+                end_time="15:55",
+                subject="COMPUTER NETWORKS LAB (BCSL502-5CSE-B)",
+                batch_or_class="5CSE-B",
+                instructor_name="Ms. Rukmini B, Ms. Sowmya NH, Dr. Soumya JB",
+                is_maintenance=False,
+                notes="Networks and Web Lab (F107, F108) • Odd Semester 2026-27 • 1.55-2.50 & 3.00-3.55 (Short break 2.50-3.00)",
+            ),
         ]
         db.add_all(slots)
         db.flush()
@@ -1520,47 +1580,7 @@ def ensure_master_workflow_examples():
                     ),
                 ])
 
-            store_specs = [
-                ("SMVITM-AIDS-STORE-PR3-01", "HP EliteDesk 800 G9 Mini #1 (Store Reserve)", "Available in Store", "Central Store", "Central Store Shelf B-04", False),
-                ("SMVITM-AIDS-STORE-PR3-02", "HP EliteDesk 800 G9 Mini #2 (Awaiting Lab Setup)", "Installation Pending", "Central Store", "Central Store Bay B-05", False),
-                ("SMVITM-AIDS-LAB1-PR3-03", "HP EliteDesk 800 G9 Mini #3 (F106 Bench)", "Assigned to Laboratory", "Lab Instructor (F106)", "F106 Row 1 Bench 14", True),
-            ]
-            for acode, aname, loc_stat, cust, spot, is_used_unit in store_specs:
-                if not db.query(Asset).filter(Asset.asset_id == acode).first():
-                    db.add(Asset(
-                        asset_id=acode,
-                        name=aname,
-                        category="Computing",
-                        serial_number=f"SN-{acode[-6:]}",
-                        manufacturer="HP Enterprise",
-                        brand="HP",
-                        model="EliteDesk 800 G9 Mini",
-                        department_id=lab1.department_id,
-                        lab_id=lab1.id,
-                        location_in_lab=spot,
-                        purchase_date=now - timedelta(days=8),
-                        purchase_cost=58000.0,
-                        total_purchase_cost=58000.0,
-                        po_or_invoice_number="PO-SMVITM-2026-112",
-                        purchase_ref_number="REQ-DEMO-2026-03",
-                        supplier_name="HP Enterprise Solutions India",
-                        supplier_phone="+91 80 2550 4411",
-                        service_centre_details="HP Authorized Enterprise Care, Mangalore",
-                        warranty_available=True,
-                        warranty_start_date=now - timedelta(days=8),
-                        warranty_expiry=now + timedelta(days=1085),
-                        warranty_duration="3 Years HP Onsite",
-                        guarantee_available=True,
-                        guarantee_start_date=now - timedelta(days=8),
-                        guarantee_end_date=now + timedelta(days=357),
-                        guarantee_duration="1 Year Replacement",
-                        condition="Working",
-                        location_status=loc_stat,
-                        current_custodian=cust,
-                        status=AssetStatus.WORKING,
-                        qr_code=f"ASSET:{acode}",
-                        installation_date=(now - timedelta(days=5)) if is_used_unit else None,
-                    ))
+            # Dummy HP EliteDesk PR3 assets intentionally NOT re-seeded (real stock verification data only).
 
             # Add rich repair history + replaced part examples so Server sees repaired parts & non-working parts clearly
             u_tech_or_srv = db.query(User).filter(User.role == UserRole.TECHNICIAN).first() or u_srv
@@ -1649,47 +1669,7 @@ def ensure_master_workflow_examples():
             if f_cnt > 0:
                 asset_row.defect_count = f_cnt
 
-        # Non-destructive example pool for Equipment Usage & Individual Allocations (7 total, 5 used, 2 remaining)
-        kb_bulk = db.query(BulkInventory).filter(BulkInventory.name == "USB Keyboards").first()
-        if not kb_bulk and lab1:
-            kb_bulk = BulkInventory(
-                name="USB Keyboards",
-                category="Peripherals",
-                department_id=lab1.department_id or 1,
-                lab_id=lab1.id,
-                total_quantity=7,
-                working_quantity=7,
-                damaged_quantity=0,
-                missing_quantity=0,
-                under_repair_quantity=0,
-                min_threshold=2,
-                qr_code=f"BULK:{lab1.id}:USB_KEYBOARDS"
-            )
-            db.add(kb_bulk)
-            db.flush()
-            stations = [
-                ("KB-UNIT-01", "Faculty Desk - Ms. Kavya R", "Bench F107-01"),
-                ("KB-UNIT-02", "Student Terminal 02", "Bench F107-02"),
-                ("KB-UNIT-03", "Student Terminal 03", "Bench F107-03"),
-                ("KB-UNIT-04", "Student Terminal 04", "Bench F107-04"),
-                ("KB-UNIT-05", "Student Terminal 05", "Bench F107-05"),
-            ]
-            for eq_code, person, loc in stations:
-                db.add(EquipmentAllocationRecord(
-                    allocation_code=f"ALLOC-SEED-{eq_code}",
-                    equipment_id_code=eq_code,
-                    equipment_name="USB Keyboards",
-                    bulk_id=kb_bulk.id,
-                    lab_id=lab1.id,
-                    assigned_to_person=person,
-                    assigned_department="AI & Data Science",
-                    assigned_location=loc,
-                    allocated_date=now - timedelta(days=12),
-                    condition="Working",
-                    availability_status="In Use",
-                    notes="Allocated active workstation unit",
-                    allocated_by_id=u_srv.id if u_srv else None,
-                ))
+        # Dummy USB Keyboards pool & seed allocations intentionally NOT re-seeded (real stock verification data only).
 
         # Backfill Lab vs Classroom vs Facility room_type non-destructively
         for l_row in db.query(Laboratory).all():
@@ -1701,68 +1681,7 @@ def ensure_master_workflow_examples():
             elif not getattr(l_row, "room_type", None):
                 l_row.room_type = "Lab"
 
-        # Seed worked example Computer Sets (PC-001 & PC-002) with linked components (Point 3)
-        if lab1 and not db.query(Asset).filter(Asset.is_computer_set == True).first():
-            for set_idx, set_code in enumerate(["PC-001", "PC-002"], start=1):
-                parent_id_str = f"SMVITM-AIDS-LAB1-SET-{set_code}"
-                if not db.query(Asset).filter(Asset.asset_id == parent_id_str).first():
-                    p_set = Asset(
-                        asset_id=parent_id_str,
-                        name=f"Computer Set {set_code}",
-                        category="IT and Computing Assets",
-                        manufacturer="Dell OptiPlex 7090",
-                        model="Computer Set Bundle",
-                        department_id=lab1.department_id or 1,
-                        lab_id=lab1.id,
-                        location_in_lab=f"Row 1, {set_code}",
-                        purchase_date=now - timedelta(days=400),
-                        purchase_cost=58000.0,
-                        warranty_expiry=now + timedelta(days=320),
-                        status=AssetStatus.WORKING,
-                        condition="Working",
-                        location_status="Assigned to Laboratory",
-                        tracking_type="Individual Asset",
-                        expected_lifespan_years=5.0,
-                        is_computer_set=True,
-                        computer_set_code=set_code,
-                        component_role="Computer Set",
-                        qr_code=f"ASSET:{parent_id_str}",
-                        is_active=True,
-                    )
-                    db.add(p_set)
-                    db.flush()
-                    for role_lbl, tag_lbl, comp_cost in [
-                        ("PC/CPU", "CPU", 38000.0),
-                        ("Monitor", "MON", 12000.0),
-                        ("Keyboard", "KBD", 1200.0),
-                        ("Mouse", "MSE", 800.0),
-                        ("Power Cable", "PWR", 450.0),
-                    ]:
-                        cid = f"SMVITM-{set_code}-{tag_lbl}"
-                        if not db.query(Asset).filter(Asset.asset_id == cid).first():
-                            db.add(Asset(
-                                asset_id=cid,
-                                name=f"{set_code} {role_lbl}",
-                                category="IT and Computing Assets",
-                                manufacturer="Dell / Logitech",
-                                department_id=lab1.department_id or 1,
-                                lab_id=lab1.id,
-                                location_in_lab=f"{set_code} ({role_lbl})",
-                                purchase_date=now - timedelta(days=400),
-                                purchase_cost=comp_cost,
-                                warranty_expiry=now + timedelta(days=320),
-                                status=AssetStatus.WORKING,
-                                condition="Working",
-                                location_status="Assigned to Laboratory",
-                                tracking_type="Individual Asset",
-                                expected_lifespan_years=5.0,
-                                is_computer_set=False,
-                                parent_asset_id=p_set.id,
-                                computer_set_code=set_code,
-                                component_role=role_lbl,
-                                qr_code=f"ASSET:{cid}",
-                                is_active=True,
-                            ))
+        # Dummy Computer Sets (PC-001 & PC-002 Dell OptiPlex) intentionally NOT re-seeded (real stock verification data only).
 
         # Ensure CSE destination laboratories exist for External Lab Exchange (idempotent, never wipes data)
         cse_dept = db.query(Department).filter(Department.code == "CSE").first()
