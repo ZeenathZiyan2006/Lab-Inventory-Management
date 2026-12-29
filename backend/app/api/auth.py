@@ -10,7 +10,7 @@ from app.services.audit_service import log_audit
 from app.services.email_service import send_login_notification_email
 
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import secrets
 from pydantic import BaseModel
 
@@ -55,7 +55,7 @@ def login(
     db: Session = Depends(get_db)
 ):
     client_ip = request.client.host if request.client else "127.0.0.1"
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
     
     # Filter attempts within lockout window
     recent_failures = [t for t in FAILED_LOGIN_ATTEMPTS[client_ip] if now - t < timedelta(seconds=LOCKOUT_WINDOW_SECONDS)]
@@ -167,7 +167,7 @@ def register(
     otp = f"{secrets.randbelow(1000000):06d}"
     PENDING_EMAIL_OTPS[clean_email] = {
         "otp": otp,
-        "expires_at": datetime.utcnow() + timedelta(minutes=OTP_TTL_MINUTES),
+        "expires_at": datetime.now(timezone.utc) + timedelta(minutes=OTP_TTL_MINUTES),
     }
 
     # Log OTP cleanly for local dev testing when SMTP isn't configured
@@ -198,7 +198,7 @@ def verify_email_otp(
     """Activates a newly registered @sode-edu.in account after matching the 6-digit email OTP."""
     clean_email = _validate_sode_email(payload.email)
     record = PENDING_EMAIL_OTPS.get(clean_email)
-    if not record or datetime.utcnow() > record["expires_at"]:
+    if not record or datetime.now(timezone.utc) > record["expires_at"]:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Verification OTP expired or not found. Please register again or request a new OTP.",
@@ -254,26 +254,6 @@ def get_me(current_user: User = Depends(get_current_user)):
         "assigned_labs": [lab.id for lab in current_user.assigned_labs]
     }
 
-
-@router.post("/logout")
-def logout_user(
-    request: Request,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    """Records explicit user logout event in immutable server activity records."""
-    client_ip = request.client.host if request.client else "unknown"
-    log_audit(
-        db,
-        "USER_LOGOUT",
-        "User",
-        str(current_user.id),
-        current_user,
-        details=f"User {current_user.full_name} ({current_user.email}) signed out",
-        ip_address=client_ip,
-    )
-    return {"message": "Logged out cleanly"}
-
 @router.put("/me", response_model=UserResponse)
 def update_me(
     payload: UserProfileUpdate,
@@ -285,7 +265,7 @@ def update_me(
         current_user.full_name = payload.full_name.strip()
     if payload.phone_number is not None:
         current_user.phone_number = payload.phone_number.strip()
-    
+
     db.commit()
     db.refresh(current_user)
 

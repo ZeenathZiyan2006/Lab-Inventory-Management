@@ -324,19 +324,38 @@ export const WorkflowTransferPanel: React.FC<Props> = ({ mode }) => {
     );
   }, [meta.labs, destDeptId, sourceLabId]);
 
+  const sourceLabAssets = useMemo(
+    () => (sourceLabId ? meta.assets.filter((a) => String(a.lab_id) === sourceLabId) : []),
+    [meta.assets, sourceLabId]
+  );
+
   const eligibleAssets = useMemo(() => {
     if (!sourceLabId) return [];
     const q = assetSearch.trim().toLowerCase();
-    return meta.assets.filter((a) => {
-      if (String(a.lab_id) !== sourceLabId) return false;
-      if (!q) return true;
-      return (
-        a.name.toLowerCase().includes(q) ||
-        a.asset_id.toLowerCase().includes(q) ||
-        a.qr_code.toLowerCase().includes(q)
-      );
+    if (!q) return sourceLabAssets;
+
+    const normalizeLoose = (s: string) =>
+      s
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '')
+        .replace(/([a-z])0+(\d)/g, '$1$2')
+        .replace(/^0+(?=\d)/, '');
+
+    const qLoose = normalizeLoose(q);
+    const qTokens = q
+      .split(/[\s\-_#]+/)
+      .filter(Boolean)
+      .map((t) => normalizeLoose(t));
+
+    return sourceLabAssets.filter((a) => {
+      const combined = `${a.name} ${a.asset_id} ${a.qr_code} ${a.condition}`.toLowerCase();
+      if (combined.includes(q)) return true;
+      const loose = normalizeLoose(combined);
+      if (qLoose && loose.includes(qLoose)) return true;
+      if (qTokens.length > 0 && qTokens.every((tok) => !tok || loose.includes(tok))) return true;
+      return false;
     });
-  }, [meta.assets, sourceLabId, assetSearch]);
+  }, [sourceLabAssets, sourceLabId, assetSearch]);
 
   const selectedAsset = useMemo(
     () => meta.assets.find((a) => String(a.id) === assetId),
@@ -1101,14 +1120,32 @@ export const WorkflowTransferPanel: React.FC<Props> = ({ mode }) => {
           </div>
 
           <div>
-            <label className="block text-slate-300 font-semibold mb-1.5">Select Equipment from Source Lab *</label>
-            <input
-              type="text"
-              value={assetSearch}
-              onChange={(e) => setAssetSearch(e.target.value)}
-              placeholder="Search by equipment name, unique ID, or QR code..."
-              className="w-full mb-2 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500"
-            />
+            <label className="block text-slate-300 font-semibold mb-1.5">
+              Select Equipment from Source Lab *
+              {sourceLabId && (
+                <span className="ml-2 text-[11px] font-normal text-slate-400">
+                  ({sourceLabAssets.length} total in this lab)
+                </span>
+              )}
+            </label>
+            <div className="relative mb-2">
+              <input
+                type="text"
+                value={assetSearch}
+                onChange={(e) => setAssetSearch(e.target.value)}
+                placeholder="Filter list by name, ID, or QR (e.g. PC-09, Acer, Workstation)..."
+                className="w-full pr-16 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500"
+              />
+              {assetSearch && (
+                <button
+                  type="button"
+                  onClick={() => setAssetSearch('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 border border-slate-600"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
             <select
               value={assetId}
               onChange={(e) => setAssetId(e.target.value)}
@@ -1117,7 +1154,11 @@ export const WorkflowTransferPanel: React.FC<Props> = ({ mode }) => {
               className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-slate-100 disabled:opacity-60"
             >
               <option value="">
-                {!sourceLabId ? 'Select a source lab first...' : `Select equipment (${eligibleAssets.length} found)...`}
+                {!sourceLabId
+                  ? 'Select a source lab first...'
+                  : eligibleAssets.length === 0
+                  ? `No match for "${assetSearch}" (click Clear to view all ${sourceLabAssets.length})`
+                  : `Select equipment (${eligibleAssets.length} found)...`}
               </option>
               {eligibleAssets.map((a) => (
                 <option key={a.id} value={a.id} disabled={!a.eligible}>
@@ -1125,6 +1166,20 @@ export const WorkflowTransferPanel: React.FC<Props> = ({ mode }) => {
                 </option>
               ))}
             </select>
+            {sourceLabId && eligibleAssets.length === 0 && assetSearch && (
+              <div className="mt-2 p-2.5 rounded-lg bg-amber-950/40 border border-amber-500/30 flex items-center justify-between gap-2 text-xs text-amber-200">
+                <span>
+                  No equipment matched <strong>&ldquo;{assetSearch}&rdquo;</strong> in this lab.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAssetSearch('')}
+                  className="px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold shrink-0"
+                >
+                  Show all {sourceLabAssets.length} items
+                </button>
+              </div>
+            )}
             {selectedAsset && (
               <div className="mt-2 rounded-xl border border-slate-800 bg-slate-900/70 p-3 flex flex-wrap gap-4 text-[11px] text-slate-300">
                 <span><strong className="text-slate-100">Name:</strong> {selectedAsset.name}</span>

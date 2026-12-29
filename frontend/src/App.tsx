@@ -27,6 +27,7 @@ import { ComputerSetsPage } from './pages/ComputerSetsPage';
 import { IntelligenceHubPage } from './pages/IntelligenceHubPage';
 import { LogoutThankYouScreen } from './components/LogoutThankYouScreen';
 import { WelcomeScreen } from './components/WelcomeScreen';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 export const App: React.FC = () => {
   const { user, isLoading, isLoggedOut, resetLogout, justLoggedIn, dismissWelcome } = useAuth();
@@ -180,7 +181,13 @@ export const App: React.FC = () => {
 
         {/* Dynamic Page Container */}
         <main className="flex-1 p-3 sm:p-4 lg:p-5 w-full max-w-[1750px] mx-auto relative z-10 min-w-0">
-          {renderCurrentPage()}
+          <ErrorBoundary
+            key={currentPage}
+            scope="page"
+            onReset={() => setCurrentPage('dashboard')}
+          >
+            {renderCurrentPage()}
+          </ErrorBoundary>
         </main>
 
       </div>

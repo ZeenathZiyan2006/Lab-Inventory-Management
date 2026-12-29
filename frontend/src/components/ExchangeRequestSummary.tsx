@@ -306,8 +306,8 @@ export const ExchangeRequestSummary: React.FC<ExchangeRequestSummaryProps> = ({
           </div>
           {exchange.additional_message && (
             <div>
-              <div className="text-[11px] text-slate-400">Special note</div>
-              <div className="text-slate-100 font-medium mt-0.5">{exchange.additional_message}</div>
+              <div className="text-[11px] text-slate-400">Request message</div>
+              <div className="text-slate-100 font-medium mt-0.5 whitespace-pre-wrap">{exchange.additional_message}</div>
             </div>
           )}
           <div>

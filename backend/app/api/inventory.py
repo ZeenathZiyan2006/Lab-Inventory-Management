@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Response, UploadFile, File, Form
 from sqlalchemy.orm import Session
-from sqlalchemy import desc, asc
+from sqlalchemy import desc, asc, or_
 from typing import List, Optional
 import io
 import csv
@@ -493,11 +493,17 @@ def get_asset_details(
         ((Asset.computer_set_code == asset.computer_set_code) & (Asset.id != asset.id) & (Asset.computer_set_code.isnot(None)))
     ).all() if (getattr(asset, "is_computer_set", False) or getattr(asset, "computer_set_code", None)) else []
 
+    comp_rep_filters = [
+        ComponentReplacementHistory.computer_set_id == asset.id,
+        ComponentReplacementHistory.old_component_id == asset.id,
+        ComponentReplacementHistory.new_component_id == asset.id,
+    ]
+    if asset.computer_set_code:
+        comp_rep_filters.append(
+            ComponentReplacementHistory.computer_set_code == asset.computer_set_code
+        )
     comp_rep_history = db.query(ComponentReplacementHistory).filter(
-        (ComponentReplacementHistory.computer_set_id == asset.id) |
-        (ComponentReplacementHistory.old_component_id == asset.id) |
-        (ComponentReplacementHistory.new_component_id == asset.id) |
-        ((ComponentReplacementHistory.computer_set_code == asset.computer_set_code) & (Asset.computer_set_code.isnot(None)))
+        or_(*comp_rep_filters)
     ).order_by(desc(ComponentReplacementHistory.replaced_at)).all()
 
     base_dict = _asset_to_response_dict(asset)

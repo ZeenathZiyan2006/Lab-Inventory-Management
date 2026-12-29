@@ -113,9 +113,18 @@ export interface LabExchangeItem {
   status_history: ExchangeStatusHistoryItem[];
 }
 
+interface HodDirectoryEntry {
+  id: number;
+  full_name: string;
+  email: string;
+  department_id?: number;
+  department_name?: string;
+}
+
 interface DirectoryData {
-  labs: { id: number; name: string; code: string; room_number?: string }[];
-  hods: { id: number; full_name: string; email: string }[];
+  labs: { id: number; name: string; code: string; room_number?: string; department_id?: number }[];
+  hods: HodDirectoryEntry[];
+  own_hod?: HodDirectoryEntry | null;
   instructors: { id: number; full_name: string; email: string }[];
 }
 
@@ -248,7 +257,10 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
         setSendingLabId(data.labs[0].id);
         setReceivingLabId(data.labs[1].id);
       }
-      if (data.hods.length > 0) {
+      if (data.own_hod) {
+        setReceivingHodId(data.own_hod.id);
+        setOurHodId(data.own_hod.id);
+      } else if (data.hods.length > 0) {
         const otherHod = data.hods.find((h) => h.id !== user?.id) || data.hods[0];
         setReceivingHodId(otherHod.id);
         setOurHodId(data.hods[0].id);
@@ -281,7 +293,20 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
     e.preventDefault();
     setFormError(null);
     if (sendingLabId === receivingLabId) {
-      setFormError('Sending and receiving laboratories cannot be the same.');
+      setFormError('Sending (From) and receiving (To) laboratories cannot be the same.');
+      return;
+    }
+    const targetHodId = isInstructor ? directory.own_hod?.id || 0 : Number(receivingHodId);
+    if (!targetHodId) {
+      setFormError(
+        isInstructor
+          ? 'No active HOD is configured for your department. Please contact the Administrator.'
+          : 'Please select a receiving HOD.'
+      );
+      return;
+    }
+    if (isInstructor && !intMessage.trim()) {
+      setFormError('Please enter a request message for your HOD.');
       return;
     }
     try {
@@ -290,13 +315,13 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
         body: JSON.stringify({
           sending_lab_id: Number(sendingLabId),
           receiving_lab_id: Number(receivingLabId),
-          receiving_hod_id: Number(receivingHodId),
+          receiving_hod_id: Number(targetHodId),
           equipment_name: intEquipment.trim(),
           quantity: Number(intQty),
           reason: intReason.trim(),
           additional_message: intMessage.trim() || undefined,
           required_date: intDate,
-          requires_principal_approval: intRequirePrincipal,
+          requires_principal_approval: isInstructor ? false : intRequirePrincipal,
         }),
       });
       setShowInternalModal(false);
@@ -454,17 +479,20 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
             <span>Refresh</span>
           </button>
 
-          {(isHod || isController) && !isExternalHod && (
+          {(isHod || isInstructor || isController) && !isExternalHod && (
             <button
               onClick={() => {
                 setFormError(null);
                 setActiveOption('INTERNAL');
+                if (isInstructor && directory.own_hod) {
+                  setReceivingHodId(directory.own_hod.id);
+                }
                 setShowInternalModal(true);
               }}
               className="flex items-center space-x-1.5 bg-navy-900 hover:bg-navy-800 text-white px-4 py-2 rounded-xl text-xs font-semibold transition shadow-md"
             >
               <Plus className="h-4 w-4" />
-              <span>New Internal Lab Exchange</span>
+              <span>{isInstructor ? 'Request Internal Lab Exchange' : 'New Internal Lab Exchange'}</span>
             </button>
           )}
 
@@ -507,7 +535,7 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
               <div>
                 <div className="text-sm font-bold text-slate-900">Option 1: Internal Lab Exchange</div>
                 <div className="text-[11px] text-slate-500">
-                  HOD-to-HOD within our institution • Direct to Lab Instructor or optional Principal approval
+                  Lab Instructor → Own HOD or HOD-to-HOD • Specify equipment, request message, and transfer route (From → To)
                 </div>
               </div>
             </div>
@@ -617,7 +645,7 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
                         <span>{ex.receiving_lab_name || `Lab ${ex.receiving_lab_id}`}</span>
                       </div>
                       <div className="text-[11px] text-slate-500">
-                        From HOD: <strong>{ex.sender_hod_name}</strong> → To HOD: <strong>{ex.receiving_hod_name || 'Assigned'}</strong>
+                        From: <strong>{ex.sender_hod_name}</strong> → To HOD: <strong>{ex.receiving_hod_name || 'Assigned'}</strong>
                       </div>
                     </div>
                   ) : (
@@ -694,7 +722,7 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
                       )}
                     </div>
 
-                    {(canHodAct || canPrincipalAct || isInstructor) ? (
+                    {(canHodAct || canPrincipalAct || (isInstructor && selectedExchange.assigned_instructor_id === user?.id)) ? (
                       <textarea
                         rows={2}
                         value={actionText}
@@ -702,6 +730,10 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
                         placeholder="Enter remarks, recommendation, decision message, or instructions for your selected action..."
                         className="w-full px-3 py-2 bg-[#0f1d38] border border-slate-700 rounded-xl text-xs text-slate-100 placeholder-slate-400 focus:outline-none focus:border-cyan-400"
                       />
+                    ) : isInstructor ? (
+                      <div className="p-3 rounded-xl bg-[#0f1d38] border border-slate-700/80 text-xs text-slate-300">
+                        Your internal exchange request is with your department HOD ({selectedExchange.receiving_hod_name || 'Department HOD'}) for review. You can follow up using the Conversation History below.
+                      </div>
                     ) : (
                       <div className="p-3 rounded-xl bg-[#0f1d38] border border-slate-700/80 text-xs text-slate-300">
                         HOD and Principal decisions are restricted to their respective dashboards. Server can monitor status, history, and coordination here.
@@ -1032,8 +1064,14 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>
-                <h3 className="text-base font-bold text-navy-900">Option 1: Internal Lab Exchange Request</h3>
-                <p className="text-[11px] text-slate-500">HOD-to-HOD equipment exchange between laboratories within our institution.</p>
+                <h3 className="text-base font-bold text-navy-900">
+                  {isInstructor ? 'Internal Lab Exchange Request (To Your HOD)' : 'Option 1: Internal Lab Exchange Request'}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {isInstructor
+                    ? 'Lab Instructors can send internal lab exchange requests to their own department HOD only.'
+                    : 'HOD-to-HOD equipment exchange between laboratories within our institution.'}
+                </p>
               </div>
               <button onClick={() => setShowInternalModal(false)} className="text-slate-400 hover:text-slate-700">
                 <X className="h-5 w-5" />
@@ -1043,35 +1081,75 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
               {formError && <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl">{formError}</div>}
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Sender HOD Name</label>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  {isInstructor ? 'Requested By (Lab Instructor)' : 'Sender HOD Name'}
+                </label>
                 <input type="text" disabled value={user?.full_name || ''} className="w-full px-3 py-2 border border-slate-200 bg-slate-100 rounded-xl text-slate-600" />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Sending Laboratory *</label>
-                  <select value={sendingLabId} onChange={(e) => setSendingLabId(Number(e.target.value))} className="w-full px-3 py-2 border border-slate-300 rounded-xl">
-                    {directory.labs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  {isInstructor ? 'Recipient HOD (Your Department HOD Only) *' : 'Receiving HOD *'}
+                </label>
+                {isInstructor ? (
+                  <div className="space-y-1">
+                    {directory.own_hod ? (
+                      <div className="w-full px-3 py-2 border border-cyan-300 bg-cyan-50/70 rounded-xl text-slate-800 font-semibold flex items-center justify-between gap-2">
+                        <span>
+                          {directory.own_hod.full_name} ({directory.own_hod.email})
+                        </span>
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-cyan-600 text-white shrink-0">
+                          Your HOD Only
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="w-full px-3 py-2 border border-rose-300 bg-rose-50 rounded-xl text-rose-700 font-medium">
+                        No active HOD assigned to your department. Contact Admin.
+                      </div>
+                    )}
+                    <p className="text-[10px] text-slate-500">
+                      Locked to your own department HOD. You cannot send internal exchange requests to other HODs.
+                    </p>
+                  </div>
+                ) : (
+                  <select value={receivingHodId} onChange={(e) => setReceivingHodId(Number(e.target.value))} className="w-full px-3 py-2 border border-slate-300 rounded-xl">
+                    {directory.hods.map((h) => <option key={h.id} value={h.id}>{h.full_name} ({h.email})</option>)}
                   </select>
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Receiving Laboratory *</label>
-                  <select value={receivingLabId} onChange={(e) => setReceivingLabId(Number(e.target.value))} className="w-full px-3 py-2 border border-slate-300 rounded-xl">
-                    {directory.labs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-                  </select>
-                </div>
+                )}
               </div>
 
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Receiving HOD *</label>
-                <select value={receivingHodId} onChange={(e) => setReceivingHodId(Number(e.target.value))} className="w-full px-3 py-2 border border-slate-300 rounded-xl">
-                  {directory.hods.map((h) => <option key={h.id} value={h.id}>{h.full_name} ({h.email})</option>)}
-                </select>
+              <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2">
+                <div className="text-[11px] font-bold text-slate-700">Transfer Route (From Lab → To Lab / Where to Transfer) *</div>
+                <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-2 items-end">
+                  <div>
+                    <label className="block font-semibold text-slate-600 mb-1">From Lab (Source) *</label>
+                    <select value={sendingLabId} onChange={(e) => setSendingLabId(Number(e.target.value))} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white">
+                      {directory.labs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                    </select>
+                  </div>
+                  <div className="hidden sm:flex items-center justify-center pb-2 text-slate-500">
+                    <ArrowRight className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-600 mb-1">To Lab (Destination) *</label>
+                    <select value={receivingLabId} onChange={(e) => setReceivingLabId(Number(e.target.value))} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white">
+                      {directory.labs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                    </select>
+                  </div>
+                </div>
+                {sendingLabId !== receivingLabId && (
+                  <div className="text-[11px] text-slate-600 pt-1">
+                    Transferring from{' '}
+                    <strong>{directory.labs.find((l) => l.id === Number(sendingLabId))?.name || `Lab ${sendingLabId}`}</strong>{' '}
+                    to{' '}
+                    <strong>{directory.labs.find((l) => l.id === Number(receivingLabId))?.name || `Lab ${receivingLabId}`}</strong>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-3 gap-3">
                 <div className="col-span-2">
-                  <label className="block font-semibold text-slate-700 mb-1">Equipment Name *</label>
+                  <label className="block font-semibold text-slate-700 mb-1">Equipment to Transfer *</label>
                   <input type="text" required value={intEquipment} onChange={(e) => setIntEquipment(e.target.value)} placeholder="e.g. Acer Core i5 Workstation" className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
                 </div>
                 <div>
@@ -1091,27 +1169,48 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Additional Message</label>
-                <textarea rows={2} value={intMessage} onChange={(e) => setIntMessage(e.target.value)} placeholder="Any setup instructions or notes for receiving HOD..." className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                <label className="block font-semibold text-slate-700 mb-1">
+                  {isInstructor ? 'Request Message to Your HOD *' : 'Additional Message'}
+                </label>
+                <textarea
+                  rows={2}
+                  required={isInstructor}
+                  value={intMessage}
+                  onChange={(e) => setIntMessage(e.target.value)}
+                  placeholder={
+                    isInstructor
+                      ? 'Write your request message to your HOD (equipment details, transfer purpose, return notes)...'
+                      : 'Any setup instructions or notes for receiving HOD...'
+                  }
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                />
               </div>
 
-              <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2">
-                <span className="block font-bold text-slate-700">Should take permission from Principal? *</span>
-                <div className="grid grid-cols-2 gap-2">
-                  <label className={`flex items-center justify-center p-2 rounded-xl border font-semibold cursor-pointer ${!intRequirePrincipal ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-700 border-slate-300'}`}>
-                    <input type="radio" name="intPrincipalPerm" checked={!intRequirePrincipal} onChange={() => setIntRequirePrincipal(false)} className="sr-only" />
-                    <span>No (Direct to Lab Instructor)</span>
-                  </label>
-                  <label className={`flex items-center justify-center p-2 rounded-xl border font-semibold cursor-pointer ${intRequirePrincipal ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-300'}`}>
-                    <input type="radio" name="intPrincipalPerm" checked={intRequirePrincipal} onChange={() => setIntRequirePrincipal(true)} className="sr-only" />
-                    <span>Yes (Require Principal Approval)</span>
-                  </label>
+              {!isInstructor && (
+                <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2">
+                  <span className="block font-bold text-slate-700">Should take permission from Principal? *</span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className={`flex items-center justify-center p-2 rounded-xl border font-semibold cursor-pointer ${!intRequirePrincipal ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-700 border-slate-300'}`}>
+                      <input type="radio" name="intPrincipalPerm" checked={!intRequirePrincipal} onChange={() => setIntRequirePrincipal(false)} className="sr-only" />
+                      <span>No (Direct to Lab Instructor)</span>
+                    </label>
+                    <label className={`flex items-center justify-center p-2 rounded-xl border font-semibold cursor-pointer ${intRequirePrincipal ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-300'}`}>
+                      <input type="radio" name="intPrincipalPerm" checked={intRequirePrincipal} onChange={() => setIntRequirePrincipal(true)} className="sr-only" />
+                      <span>Yes (Require Principal Approval)</span>
+                    </label>
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="pt-2 flex justify-end space-x-2">
                 <button type="button" onClick={() => setShowInternalModal(false)} className="px-4 py-2 bg-slate-100 hover:bg-slate-200 rounded-xl font-semibold text-slate-700">Cancel</button>
-                <button type="submit" className="px-4 py-2 bg-navy-900 hover:bg-navy-800 text-white rounded-xl font-semibold">Send Internal Exchange Message</button>
+                <button
+                  type="submit"
+                  disabled={isInstructor && !directory.own_hod}
+                  className="px-4 py-2 bg-navy-900 hover:bg-navy-800 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl font-semibold"
+                >
+                  {isInstructor ? 'Send Request to My HOD' : 'Send Internal Exchange Message'}
+                </button>
               </div>
             </form>
           </div>

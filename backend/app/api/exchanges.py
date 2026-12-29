@@ -166,8 +166,33 @@ def _user_can_view_exchange(user: User, ex: LabExchangeRequest) -> bool:
     if user.role == UserRole.PRINCIPAL:
         return ex.forwarded_to_principal_at is not None
     if user.role == UserRole.LAB_INSTRUCTOR:
-        return ex.assigned_instructor_id == user.id
+        return ex.assigned_instructor_id == user.id or ex.sender_hod_id == user.id
     return False
+
+
+def _get_own_department_hod(user: User, db: Session) -> Optional[User]:
+    """Finds the active HOD belonging to the same department as the given Lab Instructor."""
+    if user.department_id is not None:
+        hod = (
+            db.query(User)
+            .filter(
+                User.role == UserRole.HOD,
+                User.is_active == True,
+                User.department_id == user.department_id,
+            )
+            .order_by(User.id.asc())
+            .first()
+        )
+        if hod:
+            return hod
+    # Fallback: match HOD via shared assigned laboratories if department_id wasn't set
+    user_lab_ids = {l.id for l in user.assigned_labs}
+    if user_lab_ids:
+        for hod in db.query(User).filter(User.role == UserRole.HOD, User.is_active == True).all():
+            hod_lab_ids = {l.id for l in hod.assigned_labs}
+            if user_lab_ids & hod_lab_ids:
+                return hod
+    return None
 
 
 def _user_is_involved_hod(user: User, ex: LabExchangeRequest) -> bool:
@@ -192,11 +217,38 @@ def get_exchange_directory(
 ):
     """Returns active labs, HODs, and Lab Instructors needed to route exchange requests."""
     labs = db.query(Laboratory).filter(Laboratory.is_active == True).all()
-    hods = db.query(User).filter(User.role == UserRole.HOD, User.is_active == True).all()
+    hods_query = db.query(User).filter(User.role == UserRole.HOD, User.is_active == True)
+    own_hod = _get_own_department_hod(current_user, db) if current_user.role == UserRole.LAB_INSTRUCTOR else None
+
+    if current_user.role == UserRole.LAB_INSTRUCTOR:
+        hods = [own_hod] if own_hod else []
+    else:
+        hods = hods_query.all()
+
     instructors = db.query(User).filter(User.role == UserRole.LAB_INSTRUCTOR, User.is_active == True).all()
+
+    def _serialize_hod(u: User):
+        return {
+            "id": u.id,
+            "full_name": u.full_name,
+            "email": u.email,
+            "department_id": u.department_id,
+            "department_name": u.department.name if u.department else None,
+        }
+
     return {
-        "labs": [{"id": l.id, "name": l.name, "code": l.code, "room_number": l.room_number} for l in labs],
-        "hods": [{"id": u.id, "full_name": u.full_name, "email": u.email} for u in hods],
+        "labs": [
+            {
+                "id": l.id,
+                "name": l.name,
+                "code": l.code,
+                "room_number": l.room_number,
+                "department_id": l.department_id,
+            }
+            for l in labs
+        ],
+        "hods": [_serialize_hod(u) for u in hods],
+        "own_hod": _serialize_hod(own_hod) if own_hod else None,
         "instructors": [{"id": u.id, "full_name": u.full_name, "email": u.email} for u in instructors],
     }
 
@@ -267,7 +319,7 @@ def get_exchange_detail(
 def create_internal_exchange(
     payload: InternalExchangeCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.HOD, UserRole.ADMIN, UserRole.SERVER]))
+    current_user: User = Depends(require_roles([UserRole.HOD, UserRole.LAB_INSTRUCTOR, UserRole.ADMIN, UserRole.SERVER]))
 ):
     if payload.sending_lab_id == payload.receiving_lab_id:
         raise HTTPException(status_code=400, detail="Sending and receiving laboratories must be different.")
@@ -277,11 +329,37 @@ def create_internal_exchange(
     if not sending_lab or not receiving_lab:
         raise HTTPException(status_code=404, detail="Selected sending or receiving laboratory not found.")
 
-    receiving_hod = db.query(User).filter(
-        User.id == payload.receiving_hod_id, User.role == UserRole.HOD, User.is_active == True
-    ).first()
-    if not receiving_hod:
-        raise HTTPException(status_code=400, detail="Selected receiving user must be an active HOD.")
+    if not payload.equipment_name or not payload.equipment_name.strip():
+        raise HTTPException(status_code=400, detail="Please specify the equipment to transfer.")
+    if not payload.reason or not payload.reason.strip():
+        raise HTTPException(status_code=400, detail="Please provide a reason for the internal lab exchange.")
+
+    if current_user.role == UserRole.LAB_INSTRUCTOR:
+        own_hod = _get_own_department_hod(current_user, db)
+        if not own_hod:
+            raise HTTPException(
+                status_code=400,
+                detail="No active HOD is configured for your department. Please contact the Administrator.",
+            )
+        if payload.receiving_hod_id and payload.receiving_hod_id != own_hod.id:
+            raise HTTPException(
+                status_code=403,
+                detail="Lab Instructors can only send internal lab exchange requests to their own department HOD.",
+            )
+        if not payload.additional_message or not payload.additional_message.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Please enter a request message for your HOD.",
+            )
+        receiving_hod = own_hod
+        requires_principal = False
+    else:
+        receiving_hod = db.query(User).filter(
+            User.id == payload.receiving_hod_id, User.role == UserRole.HOD, User.is_active == True
+        ).first()
+        if not receiving_hod:
+            raise HTTPException(status_code=400, detail="Selected receiving user must be an active HOD.")
+        requires_principal = payload.requires_principal_approval
 
     req_num = f"EXCH-INT-{datetime.utcnow().strftime('%Y%m%d')}-{uuid.uuid4().hex[:4].upper()}"
     ex = LabExchangeRequest(
@@ -293,7 +371,7 @@ def create_internal_exchange(
         receiving_lab_id=receiving_lab.id,
         receiving_hod_id=receiving_hod.id,
         receiving_hod_decision="Pending",
-        requires_principal_approval=payload.requires_principal_approval,
+        requires_principal_approval=requires_principal,
         equipment_name=payload.equipment_name.strip(),
         quantity=payload.quantity,
         reason=payload.reason.strip(),
@@ -304,24 +382,46 @@ def create_internal_exchange(
     db.add(ex)
     db.flush()
 
+    sender_label = "Lab Instructor" if current_user.role == UserRole.LAB_INSTRUCTOR else "Sender HOD"
     initial_msg = (
         f"[Internal Lab Exchange Request]\n"
-        f"Sender HOD: {current_user.full_name}\n"
-        f"From Lab: {sending_lab.name} -> To Lab: {receiving_lab.name}\n"
+        f"{sender_label}: {current_user.full_name}\n"
+        f"To HOD: {receiving_hod.full_name}\n"
+        f"Transfer From: {sending_lab.name} -> To: {receiving_lab.name}\n"
         f"Equipment: {ex.equipment_name} (Qty: {ex.quantity})\n"
         f"Required Date: {ex.required_date}\n"
         f"Reason: {ex.reason}"
-        + (f"\nMessage: {ex.additional_message}" if ex.additional_message else "")
+        + (f"\nRequest Message: {ex.additional_message}" if ex.additional_message else "")
     )
-    _add_message(db, ex, current_user, initial_msg, action_tag="Original Internal Request", recipient_role="HOD")
-    _add_history(db, ex, current_user, None, ExchangeStatus.UNDER_HOD_REVIEW.value, "Internal Exchange Sent to Receiving HOD", ex.reason)
+    _add_message(
+        db,
+        ex,
+        current_user,
+        initial_msg,
+        action_tag="Lab Instructor Request to Own HOD" if current_user.role == UserRole.LAB_INSTRUCTOR else "Original Internal Request",
+        recipient_role="HOD",
+    )
+    _add_history(
+        db,
+        ex,
+        current_user,
+        None,
+        ExchangeStatus.UNDER_HOD_REVIEW.value,
+        f"Internal Exchange Request Sent to {receiving_hod.full_name}"
+        if current_user.role == UserRole.LAB_INSTRUCTOR
+        else "Internal Exchange Sent to Receiving HOD",
+        ex.additional_message or ex.reason,
+    )
     db.commit()
     db.refresh(ex)
 
     create_notification(
         db,
         title=f"Internal Exchange Request: {ex.equipment_name}",
-        message=f"{current_user.full_name} ({sending_lab.name}) requested {ex.quantity}x {ex.equipment_name} from {receiving_lab.name} for {ex.required_date}.",
+        message=(
+            f"{current_user.full_name} ({sender_label}) requested to transfer {ex.quantity}x {ex.equipment_name} "
+            f"from {sending_lab.name} to {receiving_lab.name} by {ex.required_date}."
+        ),
         user_id=receiving_hod.id,
         link="/exchange",
     )
@@ -943,15 +1043,19 @@ def cancel_exchange(
     db: Session = Depends(get_db),
     current_user: User = Depends(
         require_roles([
-            UserRole.ADMIN, UserRole.SERVER, UserRole.HOD, UserRole.EXTERNAL_HOD
+            UserRole.ADMIN, UserRole.SERVER, UserRole.HOD, UserRole.EXTERNAL_HOD, UserRole.LAB_INSTRUCTOR
         ])
     )
 ):
     ex = db.query(LabExchangeRequest).filter(LabExchangeRequest.id == exchange_id).first()
     if not ex:
         raise HTTPException(status_code=404, detail="Exchange request not found")
-    if ex.sender_hod_id != current_user.id and not _user_is_involved_hod(current_user, ex) and not is_admin_or_server(current_user):
-        raise HTTPException(status_code=403, detail="Only the requesting HOD or involved HOD may cancel this exchange")
+    if (
+        ex.sender_hod_id != current_user.id
+        and not _user_is_involved_hod(current_user, ex)
+        and not is_admin_or_server(current_user)
+    ):
+        raise HTTPException(status_code=403, detail="Only the requester, involved HOD, or Admin/Server may cancel this exchange")
     if ex.status == ExchangeStatus.COMPLETED:
         raise HTTPException(status_code=400, detail="Completed exchanges cannot be cancelled")
 
@@ -987,7 +1091,7 @@ def update_exchange_request(
     payload: ExchangeUpdateRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(
-        require_roles([UserRole.ADMIN, UserRole.SERVER, UserRole.HOD, UserRole.EXTERNAL_HOD])
+        require_roles([UserRole.ADMIN, UserRole.SERVER, UserRole.HOD, UserRole.EXTERNAL_HOD, UserRole.LAB_INSTRUCTOR])
     )
 ):
     ex = db.query(LabExchangeRequest).filter(LabExchangeRequest.id == exchange_id).first()
@@ -999,7 +1103,7 @@ def update_exchange_request(
         and ex.receiving_hod_id != current_user.id
         and not is_admin_or_server(current_user)
     ):
-        raise HTTPException(status_code=403, detail="Only involved HODs or Admin/Server may edit this exchange request")
+        raise HTTPException(status_code=403, detail="Only the requester, involved HODs, or Admin/Server may edit this exchange request")
     if ex.status in [
         ExchangeStatus.APPROVED_BY_PRINCIPAL,
         ExchangeStatus.FORWARDED_TO_LAB_INSTRUCTOR,
