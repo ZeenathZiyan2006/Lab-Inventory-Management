@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../services/api';
-import { Users, Plus, Shield, CheckCircle, XCircle, X, Edit3 } from 'lucide-react';
+import { Users, Plus, Shield, CheckCircle, XCircle, X, Edit3, Trash2 } from 'lucide-react';
 
 interface UserRecord {
   id: number;
@@ -88,6 +88,30 @@ export const UsersPage: React.FC = () => {
       loadUsers();
     } catch (err: any) {
       alert(`User update failed: ${err.message}`);
+    }
+  };
+
+  const handleDeleteUser = async (u: UserRecord) => {
+    const firstConfirm = window.confirm(
+      `Are you sure you want to delete "${u.full_name}" (${u.email})?`
+    );
+    if (!firstConfirm) return;
+
+    const secondConfirm = window.confirm(
+      `FINAL CONFIRMATION: Permanently delete "${u.full_name}" (${u.email})? This action cannot be undone.`
+    );
+    if (!secondConfirm) return;
+
+    try {
+      const res = await apiRequest<{ message?: string }>(`/users/${u.id}`, {
+        method: 'DELETE',
+      });
+      if (res?.message) {
+        alert(res.message);
+      }
+      loadUsers();
+    } catch (err: any) {
+      alert(`Delete failed: ${err.message}`);
     }
   };
 
@@ -204,14 +228,26 @@ export const UsersPage: React.FC = () => {
                     </td>
                     {(user?.role === 'ADMIN' || user?.role === 'SERVER') && (
                       <td className="py-3 px-4 text-center">
-                        <button
-                          onClick={() => openEditModal(u)}
-                          className="inline-flex items-center space-x-1 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold transition"
-                          title="Edit User Profile & Role"
-                        >
-                          <Edit3 className="h-3 w-3 text-slate-600" />
-                          <span>Edit</span>
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            onClick={() => openEditModal(u)}
+                            className="inline-flex items-center space-x-1 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold transition"
+                            title="Edit User Profile & Role"
+                          >
+                            <Edit3 className="h-3 w-3 text-slate-600" />
+                            <span>Edit</span>
+                          </button>
+                          {u.id !== user?.id && (
+                            <button
+                              onClick={() => handleDeleteUser(u)}
+                              className="inline-flex items-center space-x-1 px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-semibold transition"
+                              title="Delete User Account"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              <span>Delete</span>
+                            </button>
+                          )}
+                        </div>
                       </td>
                     )}
                   </tr>

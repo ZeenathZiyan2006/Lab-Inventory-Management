@@ -113,3 +113,37 @@ def update_user(
         "created_at": target_user.created_at,
         "assigned_labs": [lab.id for lab in target_user.assigned_labs]
     }
+
+
+@router.delete("/{user_id}")
+def delete_user(
+    user_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles([UserRole.ADMIN]))
+):
+    """Deletes a user account (or safely disables it if linked to historical records). Prevents self-deletion."""
+    if current_user.id == user_id:
+        raise HTTPException(status_code=400, detail="You cannot delete your own logged-in account.")
+
+    target_user = db.query(User).filter(User.id == user_id).first()
+    if not target_user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    email = target_user.email
+    try:
+        db.delete(target_user)
+        db.commit()
+        log_audit(db, "DELETE_USER", "User", str(user_id), current_user, f"Deleted user account {email}")
+        return {"deleted": True, "disabled": False, "message": f"User '{email}' deleted."}
+    except Exception:
+        db.rollback()
+        target_user = db.query(User).filter(User.id == user_id).first()
+        if target_user:
+            target_user.is_active = False
+            db.commit()
+            log_audit(db, "DISABLE_USER", "User", str(user_id), current_user, f"Disabled user account {email} (linked history preserved)")
+        return {
+            "deleted": False,
+            "disabled": True,
+            "message": f"User '{email}' has historical records, so the account was disabled instead of removing past logs.",
+        }
