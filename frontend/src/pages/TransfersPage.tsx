@@ -146,7 +146,9 @@ interface BulkOption {
 
 export const TransfersPage: React.FC = () => {
   const { user } = useAuth();
-  const [exchangeTab, setExchangeTab] = useState<'classic' | 'internal' | 'external'>('internal');
+  const [exchangeTab, setExchangeTab] = useState<'classic' | 'internal' | 'external'>(
+    user?.role === 'EXTERNAL_HOD' || user?.role === 'PRINCIPAL' ? 'external' : 'internal'
+  );
   const [transfers, setTransfers] = useState<TransferItem[]>([]);
   const [labs, setLabs] = useState<Laboratory[]>([]);
   const [sourceAssets, setSourceAssets] = useState<AssetOption[]>([]);

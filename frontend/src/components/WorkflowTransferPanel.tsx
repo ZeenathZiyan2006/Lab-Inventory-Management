@@ -130,16 +130,15 @@ const TERMINAL_STATUSES = new Set([
 function getExternalSteps(tr: EquipmentTransfer) {
   const base = [
     { key: 'PENDING_REQUESTING_HOD_APPROVAL', label: 'Requesting HOD' },
-    { key: 'PENDING_RECEIVING_HOD_APPROVAL', label: 'Receiving HOD' },
+    { key: 'PENDING_RECEIVING_HOD_APPROVAL', label: 'External / Dept HOD' },
   ];
   if (tr.requires_principal_approval) {
     base.push({ key: 'PENDING_PRINCIPAL_APPROVAL', label: 'Principal' });
   }
-  base.push({ key: 'PENDING_RECEIVER_ACCEPTANCE', label: 'Receiving Instructor' });
-  base.push({ key: 'APPROVED_FOR_HANDOVER', label: 'Handover & Receipt' });
+  base.push({ key: 'PENDING_RECEIVER_ACCEPTANCE', label: 'Lab Instructor' });
   base.push({
     key: tr.exchange_type === 'TEMPORARY_BORROWING' ? 'ACTIVE_BORROWING' : 'COMPLETED',
-    label: tr.exchange_type === 'TEMPORARY_BORROWING' ? 'Active / Return' : 'Completed',
+    label: tr.exchange_type === 'TEMPORARY_BORROWING' ? 'Active / Return' : 'Stored / Done',
   });
   return base;
 }
@@ -222,6 +221,7 @@ export const WorkflowTransferPanel: React.FC<Props> = ({ mode }) => {
   const role = user?.role || '';
   const isInstructor = role === 'LAB_INSTRUCTOR';
   const isHod = role === 'HOD';
+  const isExternalHod = role === 'EXTERNAL_HOD';
   const isPrincipal = role === 'PRINCIPAL';
   const isServer = role === 'SERVER';
   const canCreate = isInstructor || isHod || role === 'ADMIN';
@@ -318,11 +318,16 @@ export const WorkflowTransferPanel: React.FC<Props> = ({ mode }) => {
   }, [meta.departments, selectedSourceLab, mode]);
 
   const availableDestLabs = useMemo(() => {
-    if (!destDeptId) return [];
-    return meta.labs.filter(
-      (l) => String(l.department_id) === destDeptId && String(l.id) !== sourceLabId
-    );
-  }, [meta.labs, destDeptId, sourceLabId]);
+    if (destDeptId) {
+      return meta.labs.filter(
+        (l) => String(l.department_id) === destDeptId && String(l.id) !== sourceLabId
+      );
+    }
+    if (mode === 'EXTERNAL' && selectedSourceLab) {
+      return meta.labs.filter((l) => l.department_id !== selectedSourceLab.department_id);
+    }
+    return [];
+  }, [meta.labs, destDeptId, sourceLabId, mode, selectedSourceLab]);
 
   const sourceLabAssets = useMemo(
     () => (sourceLabId ? meta.assets.filter((a) => String(a.lab_id) === sourceLabId) : []),
@@ -365,7 +370,12 @@ export const WorkflowTransferPanel: React.FC<Props> = ({ mode }) => {
   const canActOn = (tr: EquipmentTransfer): boolean => {
     if (TERMINAL_STATUSES.has(tr.status) || isServer) return false;
     if (isHod && tr.status === 'PENDING_REQUESTING_HOD_APPROVAL' && tr.requested_by_id !== user?.id) return true;
-    if (isHod && tr.status === 'PENDING_RECEIVING_HOD_APPROVAL') return true;
+    if (
+      tr.status === 'PENDING_RECEIVING_HOD_APPROVAL' &&
+      (isExternalHod || (isHod && (!user?.department_id || user.department_id === tr.destination_department_id)))
+    ) {
+      return true;
+    }
     if (isPrincipal && tr.transfer_type === 'EXTERNAL' && tr.status === 'PENDING_PRINCIPAL_APPROVAL') return true;
     if (isInstructor && tr.status === 'PENDING_RECEIVER_ACCEPTANCE') return true;
     if (
@@ -731,7 +741,7 @@ export const WorkflowTransferPanel: React.FC<Props> = ({ mode }) => {
                 }
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-50"
               >
-                <CheckCircle2 className="h-3.5 w-3.5" /> {tr.transfer_type === 'INTERNAL' ? 'Approve (Department HOD)' : 'Approve (Requesting HOD)'}
+                <CheckCircle2 className="h-3.5 w-3.5" /> {tr.transfer_type === 'INTERNAL' ? 'Approve (Department HOD)' : 'Approve & Ask External / Dept HOD'}
               </button>
               <button
                 disabled={isBusy}
@@ -743,20 +753,11 @@ export const WorkflowTransferPanel: React.FC<Props> = ({ mode }) => {
             </>
           )}
 
-          {isHod &&
+          {(isExternalHod ||
+            (isHod && (!user?.department_id || user.department_id === tr.destination_department_id))) &&
             tr.transfer_type === 'EXTERNAL' &&
-            tr.status === 'PENDING_RECEIVING_HOD_APPROVAL' &&
-            (!user?.department_id || user.department_id === tr.destination_department_id) && (
+            tr.status === 'PENDING_RECEIVING_HOD_APPROVAL' && (
             <>
-              <label className="inline-flex items-center gap-1.5 text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/30 px-2.5 py-1.5 rounded-lg cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={Boolean(tr.requires_principal_approval || hodRequirePrincipal[tr.id])}
-                  disabled={Boolean(tr.requires_principal_approval)}
-                  onChange={(e) => setHodRequirePrincipal((prev) => ({ ...prev, [tr.id]: e.target.checked }))}
-                />
-                Require Principal Approval
-              </label>
               <button
                 disabled={isBusy}
                 onClick={() =>
@@ -765,18 +766,18 @@ export const WorkflowTransferPanel: React.FC<Props> = ({ mode }) => {
                     'receiving-hod',
                     {
                       decision: 'approve',
-                      require_principal: Boolean(tr.requires_principal_approval || hodRequirePrincipal[tr.id]),
+                      require_principal: true,
                     },
-                    `Approved ${tr.transfer_code} as Receiving HOD.`
+                    `Approved ${tr.transfer_code} as External / Receiving HOD. Sent to Principal Dashboard.`
                   )
                 }
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-50"
               >
-                <CheckCircle2 className="h-3.5 w-3.5" /> Approve (Receiving HOD)
+                <CheckCircle2 className="h-3.5 w-3.5" /> Approve (External / Receiving HOD)
               </button>
               <button
                 disabled={isBusy}
-                onClick={() => { setRejectReason(''); setRejectTarget({ transfer: tr, endpoint: 'receiving-hod', title: 'Reject as Receiving HOD' }); }}
+                onClick={() => { setRejectReason(''); setRejectTarget({ transfer: tr, endpoint: 'receiving-hod', title: 'Reject as External / Receiving HOD' }); }}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold disabled:opacity-50"
               >
                 <XCircle className="h-3.5 w-3.5" /> Reject
@@ -788,7 +789,7 @@ export const WorkflowTransferPanel: React.FC<Props> = ({ mode }) => {
             <>
               <button
                 disabled={isBusy}
-                onClick={() => runAction(tr, 'principal', { decision: 'approve' }, `Principal approved ${tr.transfer_code}.`)}
+                onClick={() => runAction(tr, 'principal', { decision: 'approve' }, `Principal approved ${tr.transfer_code}. Sent directly to Lab Instructor dashboard.`)}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-50"
               >
                 <ShieldCheck className="h-3.5 w-3.5" /> Approve (Principal)
@@ -803,18 +804,32 @@ export const WorkflowTransferPanel: React.FC<Props> = ({ mode }) => {
             </>
           )}
 
+          {tr.transfer_type === 'EXTERNAL' && tr.status === 'PENDING_RECEIVER_ACCEPTANCE' && tr.requires_principal_approval && (
+            <div className="w-full flex items-center gap-2 p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-400/40 text-xs text-emerald-200 font-semibold">
+              <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
+              <span>Approved by Principal! Sent directly to Lab Instructor dashboard for approval &amp; storage.</span>
+            </div>
+          )}
+
           {isInstructor && tr.status === 'PENDING_RECEIVER_ACCEPTANCE' && (
             <>
               <button
                 disabled={isBusy}
-                onClick={() => runAction(tr, 'receiving-instructor', { decision: 'accept' }, `Accepted ${tr.transfer_code} as Receiving Lab Instructor.`)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold disabled:opacity-50"
+                onClick={() =>
+                  runAction(
+                    tr,
+                    'receiving-instructor',
+                    { decision: 'accept', complete_now: true },
+                    `Approved ${tr.transfer_code} and stored updated location in database!`
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-50"
               >
-                <CheckCircle2 className="h-3.5 w-3.5" /> Accept Equipment
+                <CheckCircle2 className="h-3.5 w-3.5" /> Approve & Store Data
               </button>
               <button
                 disabled={isBusy}
-                onClick={() => { setRejectReason(''); setRejectTarget({ transfer: tr, endpoint: 'receiving-instructor', title: 'Reject as Receiving Instructor' }); }}
+                onClick={() => { setRejectReason(''); setRejectTarget({ transfer: tr, endpoint: 'receiving-instructor', title: 'Reject as Lab Instructor' }); }}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold disabled:opacity-50"
               >
                 <XCircle className="h-3.5 w-3.5" /> Reject
@@ -942,7 +957,7 @@ export const WorkflowTransferPanel: React.FC<Props> = ({ mode }) => {
         <p className="text-xs text-slate-300">
           {mode === 'INTERNAL'
             ? 'Same-department workflow: Lab Instructor → Department HOD → Physical Handover & Receipt (combined if one instructor manages both labs). Principal approval is never required.'
-            : 'Cross-department workflow: Lab Instructor → Requesting HOD → Receiving HOD → Optional Principal Approval → Receiving Lab Instructor → Handover & Receipt.'}
+            : 'Cross-department workflow: Source HOD → External / Receiving HOD → Principal Approval → Lab Instructor (Approved by Principal) → Stored / Done.'}
         </p>
         <button
           onClick={loadData}
@@ -1084,7 +1099,14 @@ export const WorkflowTransferPanel: React.FC<Props> = ({ mode }) => {
               <label className="block text-slate-300 font-semibold mb-1.5">Destination Laboratory *</label>
               <select
                 value={destLabId}
-                onChange={(e) => setDestLabId(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setDestLabId(val);
+                  const chosen = meta.labs.find((l) => String(l.id) === val);
+                  if (chosen && !destDeptId) {
+                    setDestDeptId(String(chosen.department_id));
+                  }
+                }}
                 required
                 className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-slate-100"
               >

@@ -1764,6 +1764,40 @@ def ensure_master_workflow_examples():
                                 is_active=True,
                             ))
 
+        # Ensure CSE destination laboratories exist for External Lab Exchange (idempotent, never wipes data)
+        cse_dept = db.query(Department).filter(Department.code == "CSE").first()
+        if cse_dept:
+            for lab_code, lab_name, lab_room, lab_type, lab_desc in [
+                (
+                    "CSE-LAB-05",
+                    "Placement Lab (Computer Lab-09)",
+                    "Computer Lab-09, CSE Block",
+                    "Lab",
+                    "Department of Computer Science and Engineering placement & practical laboratory (CSE-LAB-05).",
+                ),
+                (
+                    "CSE-FAC-03",
+                    "Department of Computer Science",
+                    "CSE Department Facility (CSE-FAC-03)",
+                    "Facility",
+                    "Department of Computer Science and Engineering facility & equipment center (CSE-FAC-03).",
+                ),
+            ]:
+                if not db.query(Laboratory).filter(Laboratory.code == lab_code).first():
+                    db.add(
+                        Laboratory(
+                            name=lab_name,
+                            code=lab_code,
+                            department_id=cse_dept.id,
+                            room_number=lab_room,
+                            room_type=lab_type,
+                            description=lab_desc,
+                            qr_code=f"LAB-{lab_code}",
+                            is_active=True,
+                        )
+                    )
+            db.flush()
+
         db.commit()
         logger.info("Master workflow example records ensured safely.")
     except Exception as e:

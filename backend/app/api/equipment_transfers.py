@@ -96,6 +96,7 @@ class DecisionPayload(BaseModel):
     decision: str  # approve/accept | reject
     reason: Optional[str] = None
     require_principal: Optional[bool] = None  # Either HOD can mark True on EXTERNAL; cannot downgrade once True
+    complete_now: Optional[bool] = False  # Instructor can approve & store transfer directly in inventory
 
 
 class ReturnReceiptPayload(BaseModel):
@@ -168,8 +169,10 @@ def _compute_stage_and_approver(db: Session, tr: LabEquipmentTransfer) -> tuple[
     if st == "PENDING_PRINCIPAL_APPROVAL":
         return ("Awaiting Principal Final Approval", "Principal (SMVITM)")
     if st == "PENDING_RECEIVER_ACCEPTANCE":
-        target = tr.receiving_instructor.full_name if tr.receiving_instructor else f"{dst_dept} Lab Instructor"
-        return ("Awaiting Receiving Lab Instructor Acceptance", target)
+        target = tr.receiving_instructor.full_name if tr.receiving_instructor else f"{dst_dept} / Assigned Lab Instructor"
+        if tr.transfer_type == "EXTERNAL" and tr.principal_id:
+            return ("Approved by Principal — Awaiting Lab Instructor Approval & Storage", target)
+        return ("Awaiting Lab Instructor Approval & Storage", target)
     if st in ("APPROVED_FOR_HANDOVER", "PENDING_SENDER_CONFIRMATION", "PENDING_RECEIVER_CONFIRMATION"):
         if tr.transfer_type == "INTERNAL" and _instructor_manages_both_labs(db, tr):
             name = tr.requested_by.full_name if tr.requested_by else "Lab Instructor"
@@ -467,7 +470,7 @@ def list_transfers(
             LabEquipmentTransfer.requires_principal_approval == True,
         )
     elif current_user.role == UserRole.EXTERNAL_HOD:
-        return []
+        q = q.filter(LabEquipmentTransfer.transfer_type == "EXTERNAL")
     rows = q.order_by(desc(LabEquipmentTransfer.created_at)).all()
     return [_serialize(db, r) for r in rows]
 
@@ -562,8 +565,8 @@ def create_transfer(
         transfer_type=t_type,
         exchange_type=ex_type if t_type == "EXTERNAL" else "PERMANENT_TRANSFER",
         expected_return_date=return_dt,
-        requires_principal_approval=False,
-        principal_req_source="Not required unless marked by HOD" if t_type == "EXTERNAL" else "Not applicable (Internal)",
+        requires_principal_approval=(t_type == "EXTERNAL"),
+        principal_req_source="Required for cross-department transfer" if t_type == "EXTERNAL" else "Not applicable (Internal)",
         original_owner_department_id=src_lab.department_id if t_type == "EXTERNAL" else None,
         original_owner_lab_id=src_lab.id if t_type == "EXTERNAL" else None,
         asset_id=asset.id,
@@ -659,14 +662,15 @@ def requesting_hod_decision(
                 send_email=False,
             )
         else:
-            create_notification(
-                db,
-                title=f"Receiving Dept HOD Approval Needed: {tr.transfer_code}",
-                message=f"Approved by requesting department HOD for '{tr.equipment_name}'.",
-                role=UserRole.HOD,
-                link="/transfers",
-                send_email=False,
-            )
+            for notify_role in (UserRole.HOD, UserRole.EXTERNAL_HOD):
+                create_notification(
+                    db,
+                    title=f"External / Other Dept HOD Approval Needed: {tr.transfer_code}",
+                    message=f"Source HOD approved '{tr.equipment_name}' transfer to {tr.destination_lab.name if tr.destination_lab else 'destination lab'}. Please review on your dashboard.",
+                    role=notify_role,
+                    link="/transfers",
+                    send_email=False,
+                )
     else:
         raise HTTPException(status_code=400, detail="Decision must be approve or reject.")
 
@@ -683,15 +687,19 @@ def receiving_hod_decision(
     current_user: User = Depends(get_current_user),
 ):
     _deny_server_role(current_user)
-    if current_user.role != UserRole.HOD:
-        raise HTTPException(status_code=403, detail="Only the receiving department HOD can approve or reject this stage.")
+    if current_user.role not in (UserRole.HOD, UserRole.EXTERNAL_HOD):
+        raise HTTPException(status_code=403, detail="Only the receiving / external department HOD can approve or reject this stage.")
     tr = db.query(LabEquipmentTransfer).filter(LabEquipmentTransfer.id == transfer_id).first()
     if not tr:
         raise HTTPException(status_code=404, detail="Transfer not found.")
     if tr.transfer_type == "INTERNAL":
         raise HTTPException(status_code=400, detail="Internal transfers require only one department HOD approval.")
-    if current_user.department_id is not None and current_user.department_id != tr.destination_department_id:
-        raise HTTPException(status_code=403, detail="Only the destination department HOD can approve this stage.")
+    if (
+        current_user.role == UserRole.HOD
+        and current_user.department_id is not None
+        and current_user.department_id != tr.destination_department_id
+    ):
+        raise HTTPException(status_code=403, detail="Only the destination department HOD or External HOD can approve this stage.")
     if tr.status != "PENDING_RECEIVING_HOD_APPROVAL":
         raise HTTPException(status_code=400, detail=f"Invalid stage: current status is {tr.status}.")
 
@@ -788,15 +796,49 @@ def principal_decision(
         )
     elif dec in ("approve", "accept"):
         tr.status = "PENDING_RECEIVER_ACCEPTANCE"
-        _log_hist(db, tr, current_user, "Approved by Principal", "PENDING_PRINCIPAL_APPROVAL", tr.status, payload.reason)
-        create_notification(
+        _log_hist(
             db,
-            title=f"Principal Approved: {tr.transfer_code}",
-            message=f"Receiving Lab Instructor acceptance needed for '{tr.equipment_name}'.",
-            role=UserRole.LAB_INSTRUCTOR,
-            link="/transfers",
-            send_email=False,
+            tr,
+            current_user,
+            "Approved by Principal — Sent Directly to Lab Instructor Dashboard",
+            "PENDING_PRINCIPAL_APPROVAL",
+            tr.status,
+            payload.reason or "Approved by Principal. Sent directly to Lab Instructor for final acceptance and storage.",
         )
+        # Notify Lab Instructor directly that Principal approved
+        if tr.receiving_instructor_id:
+            create_notification(
+                db,
+                title=f"Approved by Principal: {tr.transfer_code}",
+                message=f"Principal approved '{tr.equipment_name}' exchange. Please approve & store the data.",
+                user_id=tr.receiving_instructor_id,
+                link="/transfers",
+                send_email=False,
+            )
+        else:
+            create_notification(
+                db,
+                title=f"Approved by Principal: {tr.transfer_code}",
+                message=f"Principal approved '{tr.equipment_name}' exchange. Please approve & store the data.",
+                role=UserRole.LAB_INSTRUCTOR,
+                link="/transfers",
+                send_email=False,
+            )
+        # Also inform Source HOD for visibility (no middle approval needed)
+        src_hods = (
+            db.query(User)
+            .filter(User.role == UserRole.HOD, User.department_id == tr.source_department_id, User.is_active == True)
+            .all()
+        )
+        for sh in src_hods:
+            create_notification(
+                db,
+                title=f"Approved by Principal (FYI): {tr.transfer_code}",
+                message=f"Principal approved '{tr.equipment_name}' exchange and sent it directly to the Lab Instructor dashboard.",
+                user_id=sh.id,
+                link="/transfers",
+                send_email=False,
+            )
     else:
         raise HTTPException(status_code=400, detail="Decision must be approve or reject.")
 
@@ -814,7 +856,7 @@ def receiving_instructor_decision(
 ):
     _deny_server_role(current_user)
     if current_user.role != UserRole.LAB_INSTRUCTOR:
-        raise HTTPException(status_code=403, detail="Only the receiving Lab Instructor can accept or reject this stage.")
+        raise HTTPException(status_code=403, detail="Only the Lab Instructor can approve or reject this stage.")
     tr = db.query(LabEquipmentTransfer).filter(LabEquipmentTransfer.id == transfer_id).first()
     if not tr:
         raise HTTPException(status_code=404, detail="Transfer not found.")
@@ -828,26 +870,43 @@ def receiving_instructor_decision(
             raise HTTPException(status_code=400, detail="Rejection reason is required.")
         tr.rejection_reason = payload.reason.strip()
         tr.status = "REJECTED_BY_RECEIVER"
-        _log_hist(db, tr, current_user, "Rejected by Receiving Lab Instructor", "PENDING_RECEIVER_ACCEPTANCE", tr.status, tr.rejection_reason)
+        _log_hist(db, tr, current_user, "Rejected by Lab Instructor", "PENDING_RECEIVER_ACCEPTANCE", tr.status, tr.rejection_reason)
         create_notification(
             db,
-            title=f"Transfer Rejected by Receiver: {tr.transfer_code}",
+            title=f"Transfer Rejected by Instructor: {tr.transfer_code}",
             message=tr.rejection_reason,
             user_id=tr.requested_by_id,
             link="/transfers",
             send_email=False,
         )
     elif dec in ("approve", "accept"):
-        tr.status = "APPROVED_FOR_HANDOVER"
-        _log_hist(db, tr, current_user, "Accepted by Receiving Lab Instructor", "PENDING_RECEIVER_ACCEPTANCE", tr.status, payload.reason)
-        create_notification(
-            db,
-            title=f"Ready for Handover: {tr.transfer_code}",
-            message=f"Both instructors can now confirm handover & receipt for '{tr.equipment_name}'.",
-            role=UserRole.LAB_INSTRUCTOR,
-            link="/transfers",
-            send_email=False,
-        )
+        if payload.complete_now:
+            now = datetime.utcnow()
+            tr.sender_confirmed_by_id = tr.sender_confirmed_by_id or current_user.id
+            tr.sender_confirmed_at = tr.sender_confirmed_at or now
+            tr.receiver_confirmed_by_id = current_user.id
+            tr.receiver_confirmed_at = now
+            _log_hist(
+                db,
+                tr,
+                current_user,
+                "Approved by Lab Instructor — Transfer Stored in Database",
+                "PENDING_RECEIVER_ACCEPTANCE",
+                "ACTIVE_BORROWING" if tr.exchange_type == "TEMPORARY_BORROWING" else "COMPLETED",
+                payload.reason or "Instructor approved and stored equipment transfer in inventory.",
+            )
+            _complete_transfer_atomically(db, tr, current_user)
+        else:
+            tr.status = "APPROVED_FOR_HANDOVER"
+            _log_hist(db, tr, current_user, "Accepted by Receiving Lab Instructor", "PENDING_RECEIVER_ACCEPTANCE", tr.status, payload.reason)
+            create_notification(
+                db,
+                title=f"Ready for Handover: {tr.transfer_code}",
+                message=f"Both instructors can now confirm handover & receipt for '{tr.equipment_name}'.",
+                role=UserRole.LAB_INSTRUCTOR,
+                link="/transfers",
+                send_email=False,
+            )
     else:
         raise HTTPException(status_code=400, detail="Decision must be accept or reject.")
 
