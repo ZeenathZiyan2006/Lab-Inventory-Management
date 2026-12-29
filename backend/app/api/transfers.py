@@ -474,8 +474,15 @@ def approve_or_reject_transfer(
     transfer_id: int,
     payload: TransferApprovalRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.HOD, UserRole.PRINCIPAL, UserRole.ADMIN]))
+    current_user: User = Depends(get_current_user)
 ):
+    # Strictly enforce: ONLY HOD or Principal can approve/reject transfers (never Server or requester)
+    if current_user.role not in [UserRole.HOD, UserRole.PRINCIPAL]:
+        raise HTTPException(
+            status_code=403,
+            detail="Only the Department HOD or Principal can approve or reject transfer requests. Server cannot approve or reject."
+        )
+
     transfer = db.query(TransferRequest).filter(TransferRequest.id == transfer_id).first()
     if not transfer:
         raise HTTPException(status_code=404, detail="Transfer request not found")
@@ -483,11 +490,11 @@ def approve_or_reject_transfer(
     if transfer.status not in [TransferStatus.PENDING_APPROVAL, TransferStatus.AWAITING_APPROVAL]:
         raise HTTPException(status_code=400, detail=f"Transfer request is in '{transfer.status.value}' and cannot be reviewed")
 
-    # Anti-Self-Approval Guard: Requester cannot approve their own transfer unless Administrator/Server
-    if current_user.id == transfer.requested_by_id and current_user.role not in [UserRole.ADMIN, UserRole.SERVER]:
+    # Anti-Self-Approval Guard: Requester can never approve their own transfer
+    if current_user.id == transfer.requested_by_id:
         raise HTTPException(
             status_code=403,
-            detail="Conflict of Interest: You cannot approve your own transfer request. Approval must be conducted by Department HOD or Principal."
+            detail="Conflict of Interest: You cannot approve your own transfer request."
         )
 
     prev_status = transfer.status.value
@@ -564,12 +571,17 @@ def approve_or_reject_transfer(
                     link="/transfers"
                 )
 
-        elif current_user.role in [UserRole.PRINCIPAL, UserRole.ADMIN, UserRole.SERVER]:
+        elif current_user.role == UserRole.PRINCIPAL:
             # Enforce prerequisite check: HOD approval required if flagged
-            if transfer.requires_hod_approval and transfer.hod_approval_status != "Approved" and current_user.role not in [UserRole.ADMIN, UserRole.SERVER]:
+            if transfer.requires_hod_approval and transfer.hod_approval_status != "Approved":
                 raise HTTPException(
                     status_code=400,
                     detail="Department HOD endorsement is strictly required before Principal executive sanction can be granted."
+                )
+            if not transfer.requires_principal_approval:
+                raise HTTPException(
+                    status_code=400,
+                    detail="This transfer does not require Principal approval; HOD approval is final."
                 )
 
             transfer.principal_approval_status = "Approved"
@@ -613,7 +625,12 @@ def approve_or_reject_transfer(
             transfer.hod_approval_status = "Rejected"
             transfer.hod_approved_by_id = current_user.id
             transfer.hod_remarks = payload.rejection_reason
-        elif current_user.role in [UserRole.PRINCIPAL, UserRole.ADMIN, UserRole.SERVER]:
+        elif current_user.role == UserRole.PRINCIPAL:
+            if transfer.requires_hod_approval and transfer.hod_approval_status != "Approved":
+                raise HTTPException(
+                    status_code=400,
+                    detail="Department HOD review must occur before Principal decision."
+                )
             transfer.principal_approval_status = "Rejected"
             transfer.principal_approved_by_id = current_user.id
             transfer.principal_remarks = payload.rejection_reason
@@ -662,8 +679,10 @@ def hod_approve_transfer(
     transfer_id: int,
     payload: TransferApproval,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.HOD, UserRole.ADMIN]))
+    current_user: User = Depends(get_current_user)
 ):
+    if current_user.role != UserRole.HOD:
+        raise HTTPException(status_code=403, detail="Only the Department HOD can perform HOD approval.")
     approval_req = TransferApprovalRequest(
         decision=payload.status,
         stage="HOD Approval",

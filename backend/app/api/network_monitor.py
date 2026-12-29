@@ -58,6 +58,7 @@ router = APIRouter(prefix="/network", tags=["Server & Wi-Fi Network Monitoring"]
 VALID_MODES = {"NORMAL_LAB", "EXAMINATION", "RESTRICTED_OFFLINE"}
 VIEW_ROLES = [UserRole.SERVER, UserRole.ADMIN, UserRole.PRINCIPAL, UserRole.HOD, UserRole.LAB_INSTRUCTOR]
 ADMIN_CONTROL_ROLES = [UserRole.SERVER, UserRole.ADMIN]
+MODE_CONTROL_ROLES = [UserRole.SERVER, UserRole.ADMIN, UserRole.HOD]
 
 
 def _hash_token(raw_token: str) -> str:
@@ -410,11 +411,20 @@ def list_network_modes(
     ]
 
 
+@router.post("/test-connection")
+def test_network_connection(
+    current_user: User = Depends(require_roles(MODE_CONTROL_ROLES)),
+):
+    """Tests connectivity to the configured server-side firewall/router adapter without exposing credentials."""
+    adapter = get_active_network_adapter()
+    return adapter.test_connection()
+
+
 @router.post("/modes/apply")
 def apply_network_mode(
     payload: NetworkModeApplyRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(ADMIN_CONTROL_ROLES)),
+    current_user: User = Depends(require_roles(MODE_CONTROL_ROLES)),
 ):
     """Applies one of the 3 operating modes (NORMAL_LAB, EXAMINATION, RESTRICTED_OFFLINE) safely with audit logging."""
     if not payload.confirm_change:
@@ -437,6 +447,22 @@ def apply_network_mode(
 
     adapter = get_active_network_adapter()
     enforcement = adapter.apply_mode(lab_code, mode_upper, allowed, blocked)
+
+    if enforcement.error:
+        _log_network_audit(
+            db,
+            action="MODE_APPLY_FAILED",
+            target_type="NetworkModePolicy",
+            target_id=lab_code,
+            user=current_user,
+            lab_id=payload.lab_id,
+            previous_value=prev_mode,
+            new_value=mode_upper,
+            result="failed",
+            source_of_event=enforcement.adapter_mode,
+        )
+        db.commit()
+        raise HTTPException(status_code=502, detail=enforcement.error)
 
     policy.mode = mode_upper
     policy.session_name = payload.session_name or (
@@ -864,6 +890,20 @@ def ingest_network_activity_event(
         "policy_status": session.policy_status,
         "violation_detected": violation_created is not None,
         "incident_code": violation_created.incident_code if violation_created else None,
+        "violation_id": violation_created.id if violation_created else None,
+        "violation": {
+            "id": violation_created.id,
+            "incident_code": violation_created.incident_code,
+            "device_code": violation_created.device_code,
+            "account_name": violation_created.account_name,
+            "account_identifier": violation_created.account_identifier,
+            "detected_service_or_domain": violation_created.detected_service_or_domain,
+            "detected_at": violation_created.detected_at.isoformat() if violation_created.detected_at else None,
+            "severity": violation_created.severity,
+            "investigation_status": violation_created.investigation_status,
+            "violation_category": violation_created.violation_category,
+            "source_of_evidence": violation_created.source_of_evidence,
+        } if violation_created else None,
         "exam_mode_active": global_mode.mode == "EXAMINATION",
         "network_mode": global_mode.mode,
     }

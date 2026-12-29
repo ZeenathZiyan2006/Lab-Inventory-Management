@@ -52,10 +52,11 @@ class EWasteApproveRequest(BaseModel):
 class EWasteDispatchRequest(BaseModel):
     recycler_name: str = "KSPCB Authorized E-Waste Recycler"
     recycler_license_no: str = "KSPCB/CPCB/EW-2026/8492"
-    gate_pass_number: str
+    gate_pass_number: Optional[str] = None
     salvage_value: float = Field(default=0.0, ge=0.0)
     disposal_method: Optional[str] = "Certified Recycling"
     responsible_person: Optional[str] = None
+    dispatch_date: Optional[str] = None
 
 def _serialize_ewaste_item(item: EWasteItem) -> dict:
     defect_history = []
@@ -489,14 +490,14 @@ def approve_condemnation(
     item_id: int,
     payload: EWasteApproveRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.ADMIN, UserRole.PRINCIPAL, UserRole.SERVER]))
+    current_user: User = Depends(require_roles([UserRole.ADMIN, UserRole.PRINCIPAL]))
 ):
     """
-    Institutional Condemnation Approval (Principal, Admin, or Store In-charge Server).
+    Institutional Condemnation Approval (Principal or Admin only).
     Clears the item for official scrap vendor auction / certified disposal and retires the asset safely without deleting records.
     """
-    if current_user.role not in [UserRole.PRINCIPAL, UserRole.ADMIN, UserRole.SERVER]:
-        raise HTTPException(status_code=403, detail="Only Principal, Admin, or Store In-charge can approve E-Waste disposal.")
+    if current_user.role not in [UserRole.PRINCIPAL, UserRole.ADMIN]:
+        raise HTTPException(status_code=403, detail="Only Principal or Admin can approve E-Waste disposal.")
 
     item = db.query(EWasteItem).filter(EWasteItem.id == item_id).first()
     if not item:
@@ -567,14 +568,22 @@ def dispatch_to_recycler(
     if not item:
         raise HTTPException(status_code=404, detail="E-waste item not found")
 
+    gate_pass = (payload.gate_pass_number or "").strip() or f"GP-{item.batch_number}-{datetime.utcnow().strftime('%Y%m%d')}"
+    parsed_dispatch = datetime.utcnow()
+    if payload.dispatch_date:
+        try:
+            parsed_dispatch = datetime.strptime(payload.dispatch_date.strip(), "%Y-%m-%d")
+        except ValueError:
+            parsed_dispatch = datetime.utcnow()
+
     item.status = EWasteStatus.DISPATCHED
     item.recycler_name = payload.recycler_name
     item.recycler_license_no = payload.recycler_license_no
-    item.gate_pass_number = payload.gate_pass_number
+    item.gate_pass_number = gate_pass
     item.salvage_value = payload.salvage_value
     item.disposal_method = payload.disposal_method or item.disposal_method or "Authorized Recycler"
     item.responsible_person = payload.responsible_person or current_user.full_name
-    item.disposal_date = datetime.utcnow()
+    item.disposal_date = parsed_dispatch
 
     # If linked to asset, ensure marked RETIRED & never permanently deleted
     if item.asset:
@@ -585,11 +594,11 @@ def dispatch_to_recycler(
 
     db.commit()
     db.refresh(item)
-    log_audit(db, "DISPATCH_EWASTE", "EWasteItem", str(item.id), current_user, f"Dispatched {item.batch_number} Gate Pass #{payload.gate_pass_number}")
+    log_audit(db, "DISPATCH_EWASTE", "EWasteItem", str(item.id), current_user, f"Dispatched {item.batch_number} Gate Pass #{gate_pass}")
 
     return {
         "success": True,
-        "message": f"Item dispatched to authorized recycler ({payload.recycler_name}). Gate Pass #{payload.gate_pass_number} recorded.",
+        "message": f"Item dispatched to authorized recycler ({payload.recycler_name}). Gate Pass #{gate_pass} recorded.",
         "item": _serialize_ewaste_item(item)
     }
 
@@ -614,6 +623,7 @@ def get_destruction_certificate(
         "certificate_id": f"CERT-EW-{item.id:04d}-{datetime.utcnow().year}",
         "batch_number": item.batch_number,
         "item_name": item.item_name,
+        "location": item.laboratory.name if item.laboratory else f"Lab {item.lab_id}",
         "asset_custom_id": item.asset.asset_id if item.asset else "N/A",
         "serial_number": item.serial_number or "N/A",
         "category": item.category.value if hasattr(item.category, "value") else str(item.category),

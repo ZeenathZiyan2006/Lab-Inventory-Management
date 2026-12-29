@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../services/api';
+import { ExchangeRequestSummary } from '../components/ExchangeRequestSummary';
 import {
   Repeat,
   Building2,
@@ -128,7 +129,11 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
   const isHod = user?.role === 'HOD';
   const isPrincipal = user?.role === 'PRINCIPAL';
   const isInstructor = user?.role === 'LAB_INSTRUCTOR';
-  const isController = user?.role === 'ADMIN' || user?.role === 'SERVER';
+  const isAdmin = user?.role === 'ADMIN';
+  const isServer = user?.role === 'SERVER';
+  const isController = isAdmin || isServer;
+  const canHodAct = isHod || isAdmin;
+  const canPrincipalAct = isPrincipal || isAdmin;
 
   const [activeOption, setActiveOption] = useState<'INTERNAL' | 'EXTERNAL'>(
     isExternalHod ? 'EXTERNAL' : initialTab || 'INTERNAL'
@@ -646,113 +651,25 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
               Select a request from the left panel to view complete details, approval controls, status history, and conversation thread.
             </div>
           ) : (
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-              {/* Top Summary */}
-              <div className="p-5 border-b border-slate-200 bg-slate-50/70 space-y-3">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center space-x-2">
-                      <span className="text-xs font-mono font-bold text-navy-800">{selectedExchange.request_number}</span>
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
-                        selectedExchange.exchange_type === 'INTERNAL' ? 'bg-blue-100 text-blue-800' : 'bg-teal-100 text-teal-800'
-                      }`}>
-                        {selectedExchange.exchange_type === 'INTERNAL' ? 'Internal Lab Exchange' : 'External Lab Exchange'}
-                      </span>
-                    </div>
-                    <h3 className="text-lg font-bold text-slate-900 mt-1">
-                      {selectedExchange.equipment_name} (Quantity: {selectedExchange.quantity})
-                    </h3>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    {['New Request Received', 'Under HOD Review', 'Additional Information Required', 'Forwarded to Principal / Awaiting Decision'].includes(selectedExchange.status) &&
-                      (selectedExchange.sender_hod_id === user?.id || selectedExchange.our_hod_id === user?.id || selectedExchange.receiving_hod_id === user?.id || isController) && (
-                        <button
-                          onClick={() => {
-                            setEditingExchange(selectedExchange);
-                            setEdExEquip(selectedExchange.equipment_name || '');
-                            setEdExQty(selectedExchange.quantity || 1);
-                            setEdExDate(selectedExchange.required_date || '');
-                            setEdExPurpose(selectedExchange.purpose || '');
-                            setEdExReason(selectedExchange.reason || '');
-                            setEdExMessage(selectedExchange.additional_message || '');
-                          }}
-                          className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-[11px] font-semibold"
-                        >
-                          <Edit2 className="h-3 w-3 inline mr-1" />Edit Request
-                        </button>
-                      )}
-                    {getStatusBadge(selectedExchange.status)}
-                  </div>
-                </div>
-
-                {/* Full Origin & Routing Details (Preserved across all forwards!) */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-white p-3.5 rounded-xl border border-slate-200">
-                  {selectedExchange.exchange_type === 'INTERNAL' ? (
-                    <>
-                      <div><span className="text-slate-500">Sender HOD:</span> <strong>{selectedExchange.sender_hod_name}</strong></div>
-                      <div><span className="text-slate-500">Receiving HOD:</span> <strong>{selectedExchange.receiving_hod_name}</strong></div>
-                      <div><span className="text-slate-500">Sending Lab:</span> <strong>{selectedExchange.sending_lab_name}</strong></div>
-                      <div><span className="text-slate-500">Receiving Lab:</span> <strong>{selectedExchange.receiving_lab_name}</strong></div>
-                      <div><span className="text-slate-500">Principal Approval:</span> <strong>{selectedExchange.requires_principal_approval ? 'Required' : 'Direct HOD Exchange'}</strong></div>
-                      <div><span className="text-slate-500">Required Date:</span> <strong>{selectedExchange.required_date}</strong></div>
-                    </>
-                  ) : (
-                    <>
-                      <div><span className="text-slate-500">External Institution:</span> <strong>{selectedExchange.external_institution_name}</strong></div>
-                      <div><span className="text-slate-500">Dept / External Lab:</span> <strong>{selectedExchange.external_department_or_lab}</strong></div>
-                      <div><span className="text-slate-500">External HOD:</span> <strong>{selectedExchange.external_hod_name}</strong></div>
-                      <div><span className="text-slate-500">Contact Info:</span> <strong>{selectedExchange.external_contact_info}</strong></div>
-                      <div><span className="text-slate-500">Our Reviewing HOD:</span> <strong>{selectedExchange.our_hod_name || 'Assigned HOD'}</strong></div>
-                      <div><span className="text-slate-500">Required Date:</span> <strong>{selectedExchange.required_date}</strong></div>
-                      <div><span className="text-slate-500">Origin Scope:</span> <strong>{selectedExchange.origin_scope || 'External Institution'}</strong></div>
-                      <div><span className="text-slate-500">Principal Permission:</span> <strong>{selectedExchange.requires_principal_approval ? 'Yes (Required)' : 'No (Direct HOD to Instructor)'}</strong></div>
-                      {selectedExchange.purpose && (
-                        <div className="sm:col-span-2"><span className="text-slate-500">Purpose:</span> <strong>{selectedExchange.purpose}</strong></div>
-                      )}
-                    </>
-                  )}
-                  <div className="sm:col-span-2"><span className="text-slate-500">Reason:</span> {selectedExchange.reason}</div>
-                  {selectedExchange.additional_message && (
-                    <div className="sm:col-span-2"><span className="text-slate-500">Original Additional Message:</span> {selectedExchange.additional_message}</div>
-                  )}
-                  {selectedExchange.hod_recommendation && (
-                    <div className="sm:col-span-2 text-indigo-800 bg-indigo-50 p-2 rounded-lg border border-indigo-100">
-                      <strong>Our HOD Recommendation:</strong> {selectedExchange.hod_recommendation}
-                      {selectedExchange.forwarded_to_principal_at && (
-                        <span className="text-[10px] block text-indigo-600 mt-0.5">
-                          Forwarded on {new Date(selectedExchange.forwarded_to_principal_at).toLocaleString()}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                  {selectedExchange.principal_decision_message && (
-                    <div className={`sm:col-span-2 p-2 rounded-lg border ${
-                      selectedExchange.principal_decision === 'Approved'
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                        : 'bg-rose-50 border-rose-200 text-rose-900'
-                    }`}>
-                      <strong>Principal Decision ({selectedExchange.principal_decision}):</strong> {selectedExchange.principal_decision_message}
-                      {selectedExchange.principal_decided_at && (
-                        <span className="text-[10px] block opacity-80 mt-0.5">
-                          Decided on {new Date(selectedExchange.principal_decided_at).toLocaleString()}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                  {selectedExchange.assigned_instructor_name && (
-                    <div className="sm:col-span-2 bg-cyan-50 border border-cyan-200 text-cyan-900 p-2 rounded-lg">
-                      <strong>Concerned Lab Instructor:</strong> {selectedExchange.assigned_instructor_name} ({selectedExchange.instructor_availability})
-                      {selectedExchange.hod_instructions && (
-                        <div className="mt-0.5"><strong>HOD Instructions:</strong> {selectedExchange.hod_instructions}</div>
-                      )}
-                      {selectedExchange.instructor_notes && (
-                        <div className="mt-0.5"><strong>Instructor Update:</strong> {selectedExchange.instructor_notes}</div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Role-Based Action Panel */}
+            <div className="bg-[#091120] rounded-2xl border border-slate-800 shadow-xl overflow-hidden">
+              <ExchangeRequestSummary
+                exchange={selectedExchange}
+                canEdit={
+                  ['New Request Received', 'Under HOD Review', 'Additional Information Required', 'Forwarded to Principal / Awaiting Decision'].includes(selectedExchange.status) &&
+                  (selectedExchange.sender_hod_id === user?.id || selectedExchange.our_hod_id === user?.id || selectedExchange.receiving_hod_id === user?.id || isController)
+                }
+                onEdit={() => {
+                  setEditingExchange(selectedExchange);
+                  setEdExEquip(selectedExchange.equipment_name || '');
+                  setEdExQty(selectedExchange.quantity || 1);
+                  setEdExDate(selectedExchange.required_date || '');
+                  setEdExPurpose(selectedExchange.purpose || '');
+                  setEdExReason(selectedExchange.reason || '');
+                  setEdExMessage(selectedExchange.additional_message || '');
+                }}
+              />
+              {/* Role-Based Action Panel */}
+              <div className="p-4 sm:p-5 space-y-3">
                 {actionError && (
                   <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 font-medium">
                     {actionError}
@@ -765,40 +682,53 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
                 )}
 
                 {!isTerminal(selectedExchange.status) && (
-                  <div className="bg-white p-3.5 rounded-xl border border-slate-200 space-y-3">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                      Workflow Actions ({user?.role})
+                  <div className="bg-[#0b152a] p-4 rounded-xl border border-cyan-500/30 space-y-3 text-slate-100">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-300">
+                        Workflow Actions ({user?.role})
+                      </span>
+                      {isServer && (
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 border border-amber-400/40 text-amber-300">
+                          Read-only for approvals (HOD / Principal only)
+                        </span>
+                      )}
                     </div>
 
-                    <textarea
-                      rows={2}
-                      value={actionText}
-                      onChange={(e) => setActionText(e.target.value)}
-                      placeholder="Enter remarks, recommendation, decision message, or instructions for your selected action..."
-                      className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-navy-600"
-                    />
+                    {(canHodAct || canPrincipalAct || isInstructor) ? (
+                      <textarea
+                        rows={2}
+                        value={actionText}
+                        onChange={(e) => setActionText(e.target.value)}
+                        placeholder="Enter remarks, recommendation, decision message, or instructions for your selected action..."
+                        className="w-full px-3 py-2 bg-[#0f1d38] border border-slate-700 rounded-xl text-xs text-slate-100 placeholder-slate-400 focus:outline-none focus:border-cyan-400"
+                      />
+                    ) : (
+                      <div className="p-3 rounded-xl bg-[#0f1d38] border border-slate-700/80 text-xs text-slate-300">
+                        HOD and Principal decisions are restricted to their respective dashboards. Server can monitor status, history, and coordination here.
+                      </div>
+                    )}
 
                     <div className="flex flex-wrap gap-2 items-center">
                       {/* HOD Option Toggle: Should take permission from Principal? (Yes / No) */}
-                      {(isHod || isController) &&
+                      {canHodAct &&
                         !selectedExchange.assigned_instructor_id &&
                         !selectedExchange.forwarded_to_principal_at && (
-                          <div className="w-full flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-                            <span className="font-semibold text-slate-700">
+                          <div className="w-full flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-[#0f1d38] border border-slate-700 text-xs">
+                            <span className="font-semibold text-slate-200">
                               Take permission from Principal?
                             </span>
                             <div className="flex items-center gap-2">
                               <button
                                 type="button"
                                 onClick={() => runAction(`/exchanges/${selectedExchange.id}/principal-permission-choice`, { requires_principal_approval: false, notes: 'HOD selected No Principal permission required (direct to Lab Instructor).' }, 'Updated: Direct HOD-to-Instructor enabled without Principal wait.')}
-                                className={`px-3 py-1 rounded-lg font-bold border transition ${!selectedExchange.requires_principal_approval ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'}`}
+                                className={`px-3 py-1 rounded-lg font-bold border transition ${!selectedExchange.requires_principal_approval ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-800 text-slate-200 border-slate-600 hover:bg-slate-700'}`}
                               >
                                 No (Send Direct to Lab Instructor)
                               </button>
                               <button
                                 type="button"
                                 onClick={() => runAction(`/exchanges/${selectedExchange.id}/principal-permission-choice`, { requires_principal_approval: true, notes: 'HOD selected Yes: Principal permission required before Lab Instructor.' }, 'Updated: Principal permission required (Yes).')}
-                                className={`px-3 py-1 rounded-lg font-bold border transition ${selectedExchange.requires_principal_approval ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'}`}
+                                className={`px-3 py-1 rounded-lg font-bold border transition ${selectedExchange.requires_principal_approval ? 'bg-indigo-500 text-white border-indigo-400' : 'bg-slate-800 text-slate-200 border-slate-600 hover:bg-slate-700'}`}
                               >
                                 Yes (Require Principal Permission)
                               </button>
@@ -807,38 +737,38 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
                         )}
 
                       {/* Waiting State Notice if Principal Permission is Required (Yes) & Pending */}
-                      {(isHod || isController) &&
+                      {canHodAct &&
                         !selectedExchange.assigned_instructor_id &&
                         selectedExchange.requires_principal_approval &&
                         selectedExchange.status !== 'Approved by Principal' && (
-                          <div className="w-full p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center space-x-2">
-                            <Clock className="h-4 w-4 text-amber-600 shrink-0" />
+                          <div className="w-full p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-200 text-xs flex items-center space-x-2">
+                            <Clock className="h-4 w-4 text-amber-400 shrink-0" />
                             <span>
-                              <strong>Waiting for Principal Approval:</strong> Forwarding to Lab Instructor on this page is locked until the Principal approves (or change selection to "No" above).
+                              <strong>Waiting for Principal Approval:</strong> Forwarding to Lab Instructor on this page is locked until the Principal approves (or change selection to &quot;No&quot; above).
                             </span>
                           </div>
                         )}
 
                       {/* INTERNAL: Receiving HOD Response */}
                       {selectedExchange.exchange_type === 'INTERNAL' &&
-                        (isController || (isHod && selectedExchange.receiving_hod_id === user?.id)) &&
+                        (isAdmin || (isHod && selectedExchange.receiving_hod_id === user?.id)) &&
                         selectedExchange.receiving_hod_decision === 'Pending' && (
                           <>
                             <button
                               onClick={() => runAction(`/exchanges/${selectedExchange.id}/internal-respond`, { action: 'accept', message: actionText || 'Internal exchange accepted.' }, 'Internal exchange accepted.')}
-                              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center space-x-1"
+                              className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-lg text-xs font-bold flex items-center space-x-1"
                             >
                               <CheckCircle2 className="h-3.5 w-3.5" /><span>Accept Internal Exchange</span>
                             </button>
                             <button
                               onClick={() => runAction(`/exchanges/${selectedExchange.id}/internal-respond`, { action: 'clarify', message: actionText }, 'Clarification requested from sender HOD.')}
-                              className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold"
+                              className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg text-xs font-bold"
                             >
                               Request Clarification
                             </button>
                             <button
                               onClick={() => runAction(`/exchanges/${selectedExchange.id}/internal-respond`, { action: 'reject', message: actionText }, 'Internal exchange rejected.')}
-                              className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-semibold flex items-center space-x-1"
+                              className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-bold flex items-center space-x-1"
                             >
                               <XCircle className="h-3.5 w-3.5" /><span>Reject</span>
                             </button>
@@ -847,24 +777,24 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
 
                       {/* EXTERNAL: Our HOD Step 2 Actions */}
                       {selectedExchange.exchange_type === 'EXTERNAL' &&
-                        (isHod || isController) &&
+                        canHodAct &&
                         !selectedExchange.forwarded_to_principal_at && (
                           <>
                             <button
                               onClick={() => runAction(`/exchanges/${selectedExchange.id}/forward-to-principal`, { hod_recommendation: actionText || 'Recommended for Principal approval.' }, 'Forwarded complete external request to Principal.')}
-                              className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold flex items-center space-x-1"
+                              className="px-3 py-1.5 bg-indigo-500 hover:bg-indigo-400 text-white rounded-lg text-xs font-bold flex items-center space-x-1"
                             >
                               <ShieldCheck className="h-3.5 w-3.5" /><span>Forward to Principal for Approval</span>
                             </button>
                             <button
                               onClick={() => runAction(`/exchanges/${selectedExchange.id}/hod-external-action`, { action: 'request_info', message: actionText }, 'Requested additional info from External HOD.')}
-                              className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold"
+                              className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg text-xs font-bold"
                             >
                               Request Additional Information
                             </button>
                             <button
                               onClick={() => runAction(`/exchanges/${selectedExchange.id}/hod-external-action`, { action: 'reject', message: actionText }, 'External request rejected by Our HOD.')}
-                              className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-semibold"
+                              className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-bold"
                             >
                               Reject Request
                             </button>
@@ -873,37 +803,37 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
 
                       {/* INTERNAL: Optional Forward to Principal */}
                       {selectedExchange.exchange_type === 'INTERNAL' &&
-                        (isHod || isController) &&
+                        canHodAct &&
                         !selectedExchange.forwarded_to_principal_at &&
                         !selectedExchange.assigned_instructor_id && (
                           <button
                             onClick={() => runAction(`/exchanges/${selectedExchange.id}/forward-to-principal`, { hod_recommendation: actionText || 'Forwarding internal exchange for Principal approval.' }, 'Forwarded internal exchange to Principal.')}
-                            className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold flex items-center space-x-1"
+                            className="px-3 py-1.5 bg-indigo-500 hover:bg-indigo-400 text-white rounded-lg text-xs font-bold flex items-center space-x-1"
                           >
                             <ShieldCheck className="h-3.5 w-3.5" /><span>Forward to Principal (If Approval Needed)</span>
                           </button>
                         )}
 
                       {/* PRINCIPAL: Approve / Reject / Info */}
-                      {(isPrincipal || isController) &&
+                      {canPrincipalAct &&
                         selectedExchange.forwarded_to_principal_at &&
                         ['Forwarded to Principal', 'Pending Principal Approval', 'Additional Information Required'].includes(selectedExchange.status) && (
                           <>
                             <button
                               onClick={() => runAction(`/exchanges/${selectedExchange.id}/principal-decision`, { decision: 'approve', decision_message: actionText || 'Approved by Principal for lab exchange execution.' }, 'Approved by Principal and notified Our HOD.')}
-                              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center space-x-1"
+                              className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-lg text-xs font-bold flex items-center space-x-1"
                             >
                               <CheckCircle2 className="h-3.5 w-3.5" /><span>Approve</span>
                             </button>
                             <button
                               onClick={() => runAction(`/exchanges/${selectedExchange.id}/principal-decision`, { decision: 'request_info', decision_message: actionText }, 'Requested additional information from Our HOD.')}
-                              className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold"
+                              className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg text-xs font-bold"
                             >
                               Request Additional Info
                             </button>
                             <button
                               onClick={() => runAction(`/exchanges/${selectedExchange.id}/principal-decision`, { decision: 'reject', decision_message: actionText }, 'Rejected by Principal and notified Our HOD.')}
-                              className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-semibold flex items-center space-x-1"
+                              className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-bold flex items-center space-x-1"
                             >
                               <XCircle className="h-3.5 w-3.5" /><span>Reject</span>
                             </button>
@@ -911,14 +841,14 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
                         )}
 
                       {/* HOD: Forward to Concerned Lab Instructor (Unlocked when Principal approves OR when Principal permission is No) */}
-                      {(isHod || isController) &&
+                      {canHodAct &&
                         !selectedExchange.assigned_instructor_id &&
                         (!selectedExchange.requires_principal_approval || selectedExchange.status === 'Approved by Principal') && (
-                          <div className="w-full flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                          <div className="w-full flex flex-wrap items-center gap-2 pt-2 border-t border-slate-700/70">
                             <select
                               value={selectedInstructorId}
                               onChange={(e) => setSelectedInstructorId(Number(e.target.value))}
-                              className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                              className="px-2.5 py-1.5 bg-[#0f1d38] border border-slate-700 rounded-lg text-xs text-slate-100"
                             >
                               {directory.instructors.map((inst) => (
                                 <option key={inst.id} value={inst.id}>
@@ -937,7 +867,7 @@ export const ExchangePage: React.FC<ExchangePageProps> = ({ initialTab }) => {
                                   'Forwarded exchange instructions to Lab Instructor.'
                                 )
                               }
-                              className="px-3 py-1.5 bg-cyan-700 hover:bg-cyan-800 text-white rounded-lg text-xs font-semibold flex items-center space-x-1"
+                              className="px-3 py-1.5 bg-sky-500 hover:bg-sky-400 text-slate-950 rounded-lg text-xs font-bold flex items-center space-x-1"
                             >
                               <UserCheck className="h-3.5 w-3.5" />
                               <span>

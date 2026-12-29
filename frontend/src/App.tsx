@@ -38,12 +38,15 @@ export const App: React.FC = () => {
   const [initialFaultAssetId, setInitialFaultAssetId] = useState<number | null>(null);
 
   // Auto-detect direct QR scans via URL query parameter (e.g. ?scan=SMVITM-AI-PC-001 or ?asset=...)
+  // Only opens item details after the user is authenticated (safe internal state — no external redirects)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const scanParam = params.get('scan') || params.get('asset') || params.get('token') || params.get('tag');
     if (scanParam) {
       setInitialScanToken(scanParam);
-      setIsQRScannerOpen(true);
+      if (user) {
+        setIsQRScannerOpen(true);
+      }
     }
   }, [user]);
 
@@ -161,6 +164,7 @@ export const App: React.FC = () => {
       <Navbar
         onOpenQRScanner={() => setIsQRScannerOpen(true)}
         onToggleMobileSidebar={() => setIsMobileSidebarOpen(prev => !prev)}
+        onNavigate={(page) => setCurrentPage(page as PageId)}
       />
 
       {/* Main Body with Sticky Sidebar & Scrollable Content */}

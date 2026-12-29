@@ -221,8 +221,8 @@ export const TransfersPage: React.FC = () => {
 
   const isHOD = user?.role === 'HOD';
   const isPrincipal = user?.role === 'PRINCIPAL';
-  const isAdmin = user?.role === 'ADMIN' || user?.role === 'SERVER';
-  const isApprover = isHOD || isPrincipal || isAdmin;
+  const isAdmin = user?.role === 'ADMIN';
+  const isApprover = isHOD || isPrincipal;
 
   useEffect(() => {
     loadLabs();
@@ -233,6 +233,29 @@ export const TransfersPage: React.FC = () => {
     }, 4000);
     return () => clearInterval(interval);
   }, []);
+
+  useEffect(() => {
+    const onOpenTransfer = (ev: Event) => {
+      const detail = (ev as CustomEvent).detail || {};
+      const msg = `${detail.title || ''} ${detail.message || ''}`;
+      const match = msg.match(/TRF-[A-Z0-9-]+/i);
+      const reqNo = match ? match[0] : null;
+      const found = reqNo
+        ? transfers.find((t) => t.request_number === reqNo)
+        : transfers.find((t) => t.status === 'Pending Approval' || t.status === 'Awaiting Approval');
+      if (found) {
+        if (isApprover) {
+          setShowApprovalModal(found);
+          setApprovalDecision('Approved');
+          setApprovalError('');
+        } else {
+          setSelectedDetail(found);
+        }
+      }
+    };
+    window.addEventListener('smvitm-open-transfer', onOpenTransfer);
+    return () => window.removeEventListener('smvitm-open-transfer', onOpenTransfer);
+  }, [transfers, isApprover]);
 
   // Global Escape key listener to close active transfer modals
   useEffect(() => {

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../services/api';
 import { Monitor, Plus, QrCode, History, ArrowLeftRight, AlertTriangle, RefreshCw, Wrench, Edit3 } from 'lucide-react';
+import { HodComputerSetsView } from '../components/HodComputerSetsView';
 
 export const ComputerSetsPage: React.FC = () => {
   const { user } = useAuth();
@@ -180,6 +181,10 @@ export const ComputerSetsPage: React.FC = () => {
       alert(err.message || 'Transfer failed');
     }
   };
+
+  if (user?.role === 'HOD') {
+    return <HodComputerSetsView sets={sets} labs={labs} loading={loading} />;
+  }
 
   return (
     <div className="space-y-5">

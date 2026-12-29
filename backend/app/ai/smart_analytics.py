@@ -568,6 +568,89 @@ def analyze_warranty_and_lifespan_health(db: Session, user: User, trigger_remind
     }
 
 
+def _extract_price_from_html(body: str) -> Optional[float]:
+    """Extracts a real INR product price from JSON-LD, meta tags, or visible ₹/Rs. patterns. Never invents values."""
+    # 1. JSON-LD "price": "12999" or 12999
+    for pat in (
+        r'"price"\s*:\s*"?([0-9][0-9,]*(?:\.[0-9]{1,2})?)"?',
+        r'property=["\']product:price:amount["\'][^>]*content=["\']([0-9][0-9,]*(?:\.[0-9]{1,2})?)["\']',
+        r'itemprop=["\']price["\'][^>]*content=["\']([0-9][0-9,]*(?:\.[0-9]{1,2})?)["\']',
+        r'(?:₹|Rs\.?|INR)\s*([0-9][0-9,]{2,}(?:\.[0-9]{1,2})?)',
+    ):
+        matches = re.findall(pat, body, re.IGNORECASE)
+        for m in matches:
+            try:
+                val = float(m.replace(",", ""))
+                if 50 <= val <= 5000000:
+                    return val
+            except Exception:
+                continue
+    return None
+
+
+def fetch_price_from_listing_url(db: Session, product_url: str, user: User) -> Dict[str, Any]:
+    """
+    Attempts to fetch the live verified INR price directly from a single Amazon India / Flipkart product URL.
+    Never invents fake prices: returns status='blocked' if offline or protected by bot/CAPTCHA checks.
+    """
+    url = (product_url or "").strip()
+    low = url.lower()
+    if not (url.startswith("https://") or url.startswith("http://")):
+        return {"status": "invalid", "price_inr": None, "is_live_verified": False, "message": "Invalid product URL."}
+    if "amazon.in" not in low and "flipkart.com" not in low:
+        return {"status": "unsupported", "price_inr": None, "is_live_verified": False, "message": "Only Amazon India & Flipkart URLs are supported."}
+
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Accept-Language": "en-IN,en;q=0.9",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=7) as resp:
+            body = resp.read().decode("utf-8", errors="ignore")
+        low_body = body.lower()
+        if any(tok in low_body for tok in ("captcha", "enter the characters you see below", "verify you are human")):
+            return {
+                "status": "blocked",
+                "price_inr": None,
+                "is_live_verified": False,
+                "product_url": url,
+                "message": "Platform requires human verification (CAPTCHA). Open the link directly to view the price.",
+            }
+        parsed = _extract_price_from_html(body)
+        if parsed is None:
+            return {
+                "status": "not_found",
+                "price_inr": None,
+                "is_live_verified": False,
+                "product_url": url,
+                "message": "Price could not be parsed automatically from the page. Open the link directly to check.",
+            }
+        rec = db.query(OnlinePriceCheck).filter(OnlinePriceCheck.product_url == url).order_by(OnlinePriceCheck.checked_at.desc()).first()
+        if rec:
+            rec.price_inr = parsed
+            rec.is_live_verified = True
+            rec.checked_at = datetime.utcnow()
+            db.commit()
+        return {
+            "status": "ok",
+            "price_inr": parsed,
+            "is_live_verified": True,
+            "product_url": url,
+            "message": f"Verified price fetched: ₹{parsed:,.0f}",
+        }
+    except Exception:
+        return {
+            "status": "blocked",
+            "price_inr": None,
+            "is_live_verified": False,
+            "product_url": url,
+            "message": "Could not reach platform page automatically (offline or bot protection). Open the link to view the price.",
+        }
+
+
 def _fetch_live_web_listings(query: str) -> List[Dict[str, Any]]:
     """
     Attempts live public DuckDuckGo HTML search to discover verifiable Amazon India / Flipkart product pages and real ₹ prices.

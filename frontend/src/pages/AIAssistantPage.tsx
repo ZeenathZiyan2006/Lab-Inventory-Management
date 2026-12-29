@@ -145,6 +145,42 @@ export const AIAssistantPage: React.FC = () => {
   const [priceRepairCost, setPriceRepairCost] = useState<string>('4000');
   const [priceResult, setPriceResult] = useState<any>(null);
   const [priceLoading, setPriceLoading] = useState(false);
+  const [fetchingListingIdx, setFetchingListingIdx] = useState<number | null>(null);
+  const [listingStatusMsg, setListingStatusMsg] = useState<Record<number, string>>({});
+
+  const handleFetchSingleListingPrice = async (idx: number, productUrl: string) => {
+    setFetchingListingIdx(idx);
+    setListingStatusMsg((prev) => ({ ...prev, [idx]: '' }));
+    try {
+      const res = await apiRequest<any>('/ai/fetch-listing-price', {
+        method: 'POST',
+        body: JSON.stringify({ product_url: productUrl }),
+      });
+      if (res?.price_inr != null) {
+        setPriceResult((prev: any) => {
+          if (!prev?.listings) return prev;
+          const updated = prev.listings.map((it: any, i: number) =>
+            i === idx ? { ...it, price_inr: res.price_inr, is_live_verified: true } : it
+          );
+          const priced = updated.filter((r: any) => r.price_inr != null);
+          const cheapest = priced.length
+            ? priced.reduce((a: any, b: any) => (a.price_inr <= b.price_inr ? a : b))
+            : prev.cheapest_option;
+          return { ...prev, listings: updated, cheapest_option: cheapest, verified_priced_count: priced.length };
+        });
+      } else {
+        setListingStatusMsg((prev) => ({
+          ...prev,
+          [idx]: res?.message || 'Blocked by platform — click View to check price.',
+        }));
+        window.open(productUrl, '_blank', 'noopener,noreferrer');
+      }
+    } catch (err: any) {
+      setListingStatusMsg((prev) => ({ ...prev, [idx]: err.message || 'Could not fetch price.' }));
+    } finally {
+      setFetchingListingIdx(null);
+    }
+  };
   
   // Model status state
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
@@ -372,38 +408,20 @@ export const AIAssistantPage: React.FC = () => {
       {/* Top Header Banner */}
       <div className="bg-gradient-to-r from-navy-900 via-navy-800 to-navy-900 rounded-2xl p-6 text-white shadow-lg border border-navy-700 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <div className="flex items-center space-x-2 text-cyan-300 text-xs font-semibold tracking-wider uppercase mb-1">
-            <Cpu className="h-4 w-4" />
-            <span>AI-Powered Intelligence Suite • SMVITM AI & DS</span>
-          </div>
           <h2 className="text-xl sm:text-2xl font-bold tracking-tight">
-            AI Inventory Intelligence & Assistant
+            AI Assistant
           </h2>
-          <p className="text-xs text-slate-300 mt-1 max-w-2xl leading-relaxed">
-            Machine-learning fault classification, grounded database inquiries, chronological demand forecasting, and explainable reorder decision support.
-          </p>
-        </div>
-
-        {/* Global Model Health Status Indicator */}
-        <div className="flex items-center space-x-3 bg-navy-800/80 px-4 py-2.5 rounded-xl border border-navy-700">
-          <div className="flex flex-col items-end">
-            <span className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">Active Model</span>
-            <span className="text-xs font-mono font-bold text-cyan-300">
-              {modelStatus?.fault_classifier.model_version || 'v1.0.0-tfidf-logreg'}
-            </span>
-          </div>
-          <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 animate-pulse" title="System Operational"></span>
         </div>
       </div>
 
-      {/* Navigation Tabs */}
-      <div className="flex border-b border-slate-200 space-x-1 sm:space-x-4 overflow-x-auto pb-1 text-sm font-semibold">
+      {/* Navigation Tabs (Simplified: 3 Clean Tabs, No Sideways Scroll) */}
+      <div className="flex flex-wrap gap-2 border-b border-slate-700/60 pb-2 text-sm font-semibold">
         <button
           onClick={() => setActiveTab('assistant')}
           className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl transition ${
             activeTab === 'assistant'
-              ? 'bg-navy-900 text-white shadow'
-              : 'text-slate-600 hover:text-navy-900 hover:bg-slate-100'
+              ? 'bg-blue-500 text-white shadow'
+              : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
           }`}
         >
           <Bot className="h-4 w-4" />
@@ -413,85 +431,33 @@ export const AIAssistantPage: React.FC = () => {
         <button
           onClick={() => {
             setActiveTab('reorder');
-            loadReorderRecommendations(reorderLabFilter === 'ALL' ? undefined : reorderLabFilter);
+            const labVal = reorderLabFilter === 'ALL' ? undefined : reorderLabFilter;
+            loadReorderRecommendations(labVal);
+            loadForecast(labVal || 1);
           }}
           className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl transition ${
             activeTab === 'reorder'
-              ? 'bg-navy-900 text-white shadow'
-              : 'text-slate-600 hover:text-navy-900 hover:bg-slate-100'
-          }`}
-        >
-          <Box className="h-4 w-4" />
-          <span>Reorder Recommendations</span>
-          <span className="bg-amber-100 text-amber-800 text-[10px] px-2 py-0.5 rounded-full font-bold">
-            PO Deduplicated
-          </span>
-        </button>
-
-        <button
-          onClick={() => {
-            setActiveTab('forecast');
-            loadForecast(forecastLab);
-          }}
-          className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl transition ${
-            activeTab === 'forecast'
-              ? 'bg-navy-900 text-white shadow'
-              : 'text-slate-600 hover:text-navy-900 hover:bg-slate-100'
+              ? 'bg-blue-500 text-white shadow'
+              : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
           }`}
         >
           <TrendingUp className="h-4 w-4" />
-          <span>Demand Forecasting</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('classifier')}
-          className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl transition ${
-            activeTab === 'classifier'
-              ? 'bg-navy-900 text-white shadow'
-              : 'text-slate-600 hover:text-navy-900 hover:bg-slate-100'
-          }`}
-        >
-          <Sparkles className="h-4 w-4" />
-          <span>Fault Classifier Sandbox</span>
+          <span>Reorder Recommendations</span>
         </button>
 
         <button
           onClick={() => {
-            setActiveTab('failures');
+            setActiveTab('repair-replace');
             loadFailureAndHealthAnalysis();
           }}
-          className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl transition whitespace-nowrap ${
-            activeTab === 'failures'
-              ? 'bg-navy-900 text-white shadow'
-              : 'text-slate-600 hover:text-navy-900 hover:bg-slate-100'
-          }`}
-        >
-          <ShieldAlert className="h-4 w-4" />
-          <span>Failure &amp; Lifespan AI</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('repair-replace')}
-          className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl transition whitespace-nowrap ${
+          className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl transition ${
             activeTab === 'repair-replace'
-              ? 'bg-navy-900 text-white shadow'
-              : 'text-slate-600 hover:text-navy-900 hover:bg-slate-100'
+              ? 'bg-blue-500 text-white shadow'
+              : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
           }`}
         >
           <Wrench className="h-4 w-4" />
-          <span>Repair vs Replace AI</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('online-price')}
-          className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl transition whitespace-nowrap ${
-            activeTab === 'online-price'
-              ? 'bg-navy-900 text-white shadow'
-              : 'text-slate-600 hover:text-navy-900 hover:bg-slate-100'
-          }`}
-        >
-          <Truck className="h-4 w-4" />
-          <span>Online Price Lookup (₹)</span>
+          <span>Repair vs Replace</span>
         </button>
 
         <button
@@ -672,22 +638,10 @@ export const AIAssistantPage: React.FC = () => {
       )}
 
       {/* ========================================================================= */}
-      {/* TAB 2: EXPLAINABLE REORDER RECOMMENDATIONS (WITH PO DEDUPLICATION) */}
+      {/* TAB 2: COMBINED REORDER RECOMMENDATIONS & DEMAND FORECASTING              */}
       {/* ========================================================================= */}
       {activeTab === 'reorder' && (
         <div className="space-y-4">
-          
-          {/* Institutional Safety Notice */}
-          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900 flex items-start space-x-3">
-            <ShieldAlert className="h-5 w-5 text-amber-700 flex-shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <div className="font-bold">MANDATORY HUMAN-IN-THE-LOOP SAFETY DIRECTIVE</div>
-              <p className="text-amber-800 leading-relaxed">
-                The AI recommendation engine is an advisory decision-support tool. It <strong>never automatically submits, approves, or places purchase orders</strong>. All procurement actions require human review and executive sanction by authorized college personnel (HOD and Principal).
-              </p>
-            </div>
-          </div>
-
           {/* Filter Bar */}
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
             <div className="flex items-center space-x-2 text-xs">
@@ -698,6 +652,7 @@ export const AIAssistantPage: React.FC = () => {
                   const val = e.target.value === 'ALL' ? 'ALL' : Number(e.target.value);
                   setReorderLabFilter(val);
                   loadReorderRecommendations(val === 'ALL' ? undefined : val);
+                  loadForecast(val === 'ALL' ? 1 : val);
                 }}
                 className="border border-slate-300 rounded-lg px-3 py-1.5 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-navy-900"
               >
@@ -707,50 +662,67 @@ export const AIAssistantPage: React.FC = () => {
               </select>
             </div>
 
-            <button
-              onClick={() => loadReorderRecommendations(reorderLabFilter === 'ALL' ? undefined : reorderLabFilter)}
-              className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg flex items-center space-x-1 font-semibold transition"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loadingReorder ? 'animate-spin' : ''}`} />
-              <span>Refresh Recommendations</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveTab('online-price')}
+                className="text-xs bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 px-3 py-1.5 rounded-lg font-semibold transition"
+              >
+                Check price
+              </button>
+              <button
+                onClick={() => {
+                  const labVal = reorderLabFilter === 'ALL' ? undefined : reorderLabFilter;
+                  loadReorderRecommendations(labVal);
+                  loadForecast(labVal || 1);
+                }}
+                className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg flex items-center space-x-1 font-semibold transition"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${(loadingReorder || loadingForecast) ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </button>
+            </div>
           </div>
 
-          {/* Recommendations Table */}
+          {/* Combined Reorder & Demand Forecast Table */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
                 <thead className="bg-slate-50 font-bold text-slate-700 uppercase tracking-wide">
                   <tr>
-                    <th className="px-4 py-3">Item Details</th>
+                    <th className="px-4 py-3">Item</th>
                     <th className="px-4 py-3">Laboratory</th>
-                    <th className="px-4 py-3">Stock vs Threshold</th>
-                    <th className="px-4 py-3">Approved Orders (PO)</th>
-                    <th className="px-4 py-3">Suggested Action</th>
-                    <th className="px-4 py-3">Explainable Rationale</th>
+                    <th className="px-4 py-3">Stock / Min</th>
+                    <th className="px-4 py-3">Open PO</th>
+                    <th className="px-4 py-3">Projected Demand</th>
+                    <th className="px-4 py-3">Action</th>
+                    <th className="px-4 py-3">Remarks</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
-                  {loadingReorder ? (
+                  {loadingReorder || loadingForecast ? (
                     <tr>
-                      <td colSpan={6} className="text-center py-10 text-slate-500">
+                      <td colSpan={7} className="text-center py-10 text-slate-500">
                         <div className="flex items-center justify-center space-x-2">
                           <RefreshCw className="h-4 w-4 animate-spin text-navy-900" />
-                          <span>Evaluating live stock and outstanding purchase orders...</span>
+                          <span>Loading reorder &amp; demand forecast data...</span>
                         </div>
                       </td>
                     </tr>
                   ) : recommendations.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="text-center py-10 text-slate-500">
+                      <td colSpan={7} className="text-center py-10 text-slate-500">
                         No consumable items found for the selected laboratory.
                       </td>
                     </tr>
                   ) : (
                     recommendations.map((rec) => {
+                      const fc = forecasts.find(
+                        (f) => f.item_id === rec.item_id || f.item_name.toLowerCase() === rec.item_name.toLowerCase()
+                      );
+
                       let badgeColor = 'bg-slate-100 text-slate-700';
                       let badgeIcon = CheckCircle2;
-
                       if (rec.suggested_action === 'REORDER_URGENT') {
                         badgeColor = 'bg-rose-100 text-rose-800 border-rose-200';
                         badgeIcon = AlertTriangle;
@@ -764,8 +736,12 @@ export const AIAssistantPage: React.FC = () => {
                         badgeColor = 'bg-emerald-100 text-emerald-800 border-emerald-200';
                         badgeIcon = CheckCircle2;
                       }
-
                       const ActionIcon = badgeIcon;
+
+                      const remarkParts = [
+                        rec.explanation,
+                        fc ? `Forecast: ${fc.forecast_quantity} units (${fc.forecast_horizon}).` : '',
+                      ].filter(Boolean);
 
                       return (
                         <tr key={rec.item_id} className="hover:bg-slate-50/80 transition">
@@ -773,51 +749,37 @@ export const AIAssistantPage: React.FC = () => {
                             <div className="font-bold text-navy-900">{rec.item_name}</div>
                             <div className="text-[11px] text-slate-500">{rec.category}</div>
                           </td>
-
-                          <td className="px-4 py-3 text-slate-700 font-medium">
-                            {rec.lab_name}
-                          </td>
-
+                          <td className="px-4 py-3 text-slate-700 font-medium">{rec.lab_name}</td>
                           <td className="px-4 py-3">
                             <div className="font-semibold text-slate-800">
-                              {rec.current_stock} / {rec.min_threshold} units
+                              {rec.current_stock} / {rec.min_threshold}
                             </div>
                             {rec.shortfall > 0 ? (
-                              <span className="text-[10px] text-rose-600 font-bold">
-                                Deficit: {rec.shortfall} units
-                              </span>
+                              <span className="text-[10px] text-rose-600 font-bold">Deficit: {rec.shortfall}</span>
                             ) : (
-                              <span className="text-[10px] text-emerald-600 font-bold">
-                                Sufficient
-                              </span>
+                              <span className="text-[10px] text-emerald-600 font-bold">OK</span>
                             )}
                           </td>
-
                           <td className="px-4 py-3">
                             {rec.outstanding_po_quantity > 0 ? (
-                              <div>
-                                <span className="font-semibold text-blue-700 flex items-center">
-                                  <Truck className="h-3 w-3 mr-1" />
-                                  {rec.outstanding_po_quantity} in transit
-                                </span>
-                                <div className="text-[10px] text-slate-500 font-mono">
-                                  PO: {rec.outstanding_po_ref || 'In Procurement'}
-                                </div>
-                              </div>
+                              <span className="font-semibold text-blue-700">
+                                {rec.outstanding_po_quantity} in transit
+                              </span>
                             ) : (
                               <span className="text-[11px] text-slate-400">None</span>
                             )}
                           </td>
-
+                          <td className="px-4 py-3 font-bold text-cyan-800">
+                            {fc ? `${fc.forecast_quantity} units` : '—'}
+                          </td>
                           <td className="px-4 py-3">
-                            <span className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-[10px] font-bold border ${badgeColor}`}>
+                            <span className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-[10px] font-bold border whitespace-nowrap ${badgeColor}`}>
                               <ActionIcon className="h-3 w-3" />
                               <span>{rec.suggested_action.replace(/_/g, ' ')}</span>
                             </span>
                           </td>
-
                           <td className="px-4 py-3 text-slate-600 text-xs leading-relaxed max-w-md">
-                            {rec.explanation}
+                            {remarkParts.join(' ')}
                           </td>
                         </tr>
                       );
@@ -827,119 +789,6 @@ export const AIAssistantPage: React.FC = () => {
               </table>
             </div>
           </div>
-
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* TAB 3: DEMAND FORECASTING */}
-      {/* ========================================================================= */}
-      {activeTab === 'forecast' && (
-        <div className="space-y-4">
-          
-          {/* Data Sufficiency Notice */}
-          <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 text-xs text-blue-900 flex items-start space-x-3">
-            <Info className="h-5 w-5 text-blue-700 flex-shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <div className="font-bold">DATA SUFFICIENCY AUDIT DISCLOSURE</div>
-              <p className="text-blue-800 leading-relaxed">
-                Reliable machine learning time-series models (ARIMA / Prophet / Holt-Winters) require at least <strong>12 monthly or 24 weekly distinct chronological consumption observations</strong>. Current historical records in the demonstration database are below this threshold. The engine transparently outputs baseline safety-buffer deficit projections with visible assumptions rather than fabricating speculative precision.
-              </p>
-            </div>
-          </div>
-
-          {/* Lab Selector */}
-          <div className="flex items-center space-x-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm text-xs">
-            <span className="font-semibold text-slate-700">Target Laboratory:</span>
-            <div className="flex space-x-2">
-              <button
-                onClick={() => {
-                  setForecastLab(1);
-                  loadForecast(1);
-                }}
-                className={`px-3 py-1.5 rounded-lg font-semibold transition ${
-                  forecastLab === 1 ? 'bg-navy-900 text-white shadow' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                Computer Laboratory 1
-              </button>
-              <button
-                onClick={() => {
-                  setForecastLab(2);
-                  loadForecast(2);
-                }}
-                className={`px-3 py-1.5 rounded-lg font-semibold transition ${
-                  forecastLab === 2 ? 'bg-navy-900 text-white shadow' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                Computer Laboratory 2
-              </button>
-            </div>
-          </div>
-
-          {/* Forecast Cards Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {loadingForecast ? (
-              <div className="col-span-full text-center py-12 text-slate-500">
-                <RefreshCw className="h-5 w-5 animate-spin mx-auto text-navy-900 mb-2" />
-                <span>Computing chronological consumption forecasts...</span>
-              </div>
-            ) : forecasts.length === 0 ? (
-              <div className="col-span-full text-center py-12 text-slate-500 bg-white rounded-2xl border border-slate-200">
-                No bulk consumable items found for this laboratory.
-              </div>
-            ) : (
-              forecasts.map((f) => (
-                <div key={f.item_id} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3 flex flex-col justify-between">
-                  <div>
-                    <div className="flex justify-between items-start">
-                      <div>
-                        <div className="font-bold text-sm text-navy-900">{f.item_name}</div>
-                        <div className="text-[11px] text-slate-500">{f.category}</div>
-                      </div>
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${
-                        f.data_sufficiency === 'INSUFFICIENT'
-                          ? 'bg-amber-100 text-amber-800 border-amber-200'
-                          : 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                      }`}>
-                        {f.data_sufficiency}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 mt-4 pt-3 border-t border-slate-100 text-xs">
-                      <div>
-                        <span className="text-[10px] text-slate-400 uppercase font-semibold">Current Working Stock</span>
-                        <div className="font-bold text-slate-800">{f.current_stock} units</div>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-slate-400 uppercase font-semibold">Reorder Threshold</span>
-                        <div className="font-bold text-slate-800">{f.min_threshold} units</div>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-slate-400 uppercase font-semibold">Forecast Horizon</span>
-                        <div className="font-semibold text-slate-700">{f.forecast_horizon}</div>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-slate-400 uppercase font-semibold">Projected Demand</span>
-                        <div className="font-black text-cyan-800 text-sm">{f.forecast_quantity} units</div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200 text-[11px] text-slate-600 space-y-1">
-                    <div className="font-bold text-slate-700 flex items-center">
-                      <Layers className="h-3 w-3 mr-1 text-slate-500" />
-                      Model: {f.model_used}
-                    </div>
-                    <p className="text-[10px] text-slate-500 leading-tight">
-                      {f.limitations_notice}
-                    </p>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-
         </div>
       )}
 
@@ -1329,67 +1178,280 @@ export const AIAssistantPage: React.FC = () => {
       )}
 
       {/* ========================================================================= */}
-      {/* TAB 7: AI REPAIR VS REPLACE ADVISOR (Point 9) */}
+      {/* TAB 7: AI REPAIR VS REPLACE ADVISOR (Redesigned Clean Dark Layout)        */}
       {/* ========================================================================= */}
-      {activeTab === 'repair-replace' && (
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 space-y-5">
-          <div>
-            <h3 className="text-base font-bold text-navy-900">AI Repair vs. Replace Decision Advisor</h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Compares current repair quote &amp; prior expenses against new replacement cost, age, remaining lifespan &amp; fault frequency.
-            </p>
-          </div>
-          <form onSubmit={handleRunRepairVsReplace} className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-            <div className="sm:col-span-3">
-              <label className="block font-semibold text-slate-700 mb-1">Equipment Name *</label>
-              <input type="text" required value={rrItemName} onChange={(e) => setRrItemName(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
-            </div>
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">Estimated Repair Cost (₹)</label>
-              <input type="number" min="0" required value={rrRepairCost} onChange={(e) => setRrRepairCost(Number(e.target.value))} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
-            </div>
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">New Equipment Cost (₹)</label>
-              <input type="number" min="0" required value={rrNewCost} onChange={(e) => setRrNewCost(Number(e.target.value))} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
-            </div>
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">Previous Repair Expenses (₹)</label>
-              <input type="number" min="0" value={rrPrevCost} onChange={(e) => setRrPrevCost(Number(e.target.value))} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
-            </div>
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">Equipment Age (Years)</label>
-              <input type="number" step="0.5" min="0" value={rrAgeYears} onChange={(e) => setRrAgeYears(Number(e.target.value))} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
-            </div>
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">Expected Lifespan (Years)</label>
-              <input type="number" step="0.5" min="1" value={rrLifespanYears} onChange={(e) => setRrLifespanYears(Number(e.target.value))} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
-            </div>
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">Recurring Fault Count</label>
-              <input type="number" min="0" value={rrFaultsCount} onChange={(e) => setRrFaultsCount(Number(e.target.value))} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
-            </div>
-            <div className="sm:col-span-3 flex justify-end">
-              <button type="submit" disabled={rrLoading} className="px-5 py-2 bg-navy-900 hover:bg-navy-800 text-white rounded-xl font-bold">
-                {rrLoading ? 'Analyzing...' : 'Analyze Repair vs Replace'}
-              </button>
-            </div>
-          </form>
+      {activeTab === 'repair-replace' && (() => {
+        const repairVal = Math.max(0, Number(rrRepairCost) || 0);
+        const newVal = Math.max(0, Number(rrNewCost) || 0);
+        const prevVal = Math.max(0, Number(rrPrevCost) || 0);
+        const totalRepair = repairVal + prevVal;
+        const limit65 = Math.round(newVal * 0.65);
+        const ageVal = Math.max(0, Number(rrAgeYears) || 0);
+        const lifeVal = Math.max(0.5, Number(rrLifespanYears) || 1);
+        const remLife = Math.max(0, Number((lifeVal - ageVal).toFixed(1)));
+        const faultsVal = Math.max(0, Number(rrFaultsCount) || 0);
 
-          {rrResult && (
-            <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2 text-xs">
-              <div className="flex justify-between items-center">
-                <span className="font-bold text-sm text-navy-900">AI Recommendation: <span className="text-cyan-700">{rrResult.recommendation}</span></span>
-                {rrResult.remaining_lifespan_years != null && (
-                  <span className="px-2.5 py-0.5 bg-slate-200 rounded-full text-[11px] font-bold">
-                    Remaining Life: {rrResult.remaining_lifespan_years} yrs
-                  </span>
-                )}
-              </div>
-              <p className="text-slate-700 leading-relaxed">{rrResult.explanation}</p>
+        const spendConcern = newVal > 0 ? totalRepair >= limit65 : repairVal > 0;
+        const lifeConcern = remLife <= 1;
+        const faultConcern = faultsVal >= 3;
+        const concernCount = [spendConcern, lifeConcern, faultConcern].filter(Boolean).length;
+
+        const apiRec = String(rrResult?.recommendation || '').toLowerCase();
+        const isReplace = apiRec
+          ? apiRec.includes('replace') || apiRec.includes('new') || apiRec.includes('buy')
+          : (spendConcern || faultConcern || concernCount >= 2);
+
+        const mainReason = spendConcern
+          ? 'total repair spend.'
+          : faultConcern
+          ? 'repeated faults.'
+          : lifeConcern
+          ? 'low remaining lifespan.'
+          : 'repair cost is within safe limits.';
+
+        const maxBar = Math.max(repairVal, prevVal, totalRepair, newVal, 1);
+        const pct = (v: number) => `${Math.min(100, Math.round((v / maxBar) * 100))}%`;
+        const inr = (v: number) => `₹${v.toLocaleString('en-IN')}`;
+        const inputCls =
+          'w-full px-3.5 py-2.5 bg-[#0f172a] border border-slate-700 rounded-lg text-slate-100 text-sm focus:outline-none focus:border-sky-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none';
+
+        return (
+          <div className="bg-[#091120] p-6 rounded-2xl border border-slate-800 space-y-5 text-slate-100">
+            <div>
+              <h3 className="text-xl font-bold text-white tracking-tight">AI Repair vs. Replace Decision Advisor</h3>
+              <p className="text-xs text-slate-400 mt-1">
+                Enter the equipment details, then analyze.
+              </p>
             </div>
-          )}
-        </div>
-      )}
+
+            <form
+              onSubmit={handleRunRepairVsReplace}
+              className="bg-[#0d1629] p-5 rounded-xl border border-slate-700/70 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs"
+            >
+              <div className="sm:col-span-3">
+                <label className="block font-medium text-slate-300 mb-1.5">Equipment name</label>
+                <input
+                  type="text"
+                  required
+                  value={rrItemName}
+                  onChange={(e) => setRrItemName(e.target.value)}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-300 mb-1.5">Estimated repair cost (₹)</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  required
+                  value={rrRepairCost}
+                  onChange={(e) => setRrRepairCost(Number(e.target.value.replace(/[^\d.]/g, '')) || 0)}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-300 mb-1.5">New equipment cost (₹)</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  required
+                  value={rrNewCost}
+                  onChange={(e) => setRrNewCost(Number(e.target.value.replace(/[^\d.]/g, '')) || 0)}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-300 mb-1.5">Previous repair expenses (₹)</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={rrPrevCost}
+                  onChange={(e) => setRrPrevCost(Number(e.target.value.replace(/[^\d.]/g, '')) || 0)}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-300 mb-1.5">Equipment age (years)</label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={rrAgeYears}
+                  onChange={(e) => setRrAgeYears(Number(e.target.value.replace(/[^\d.]/g, '')) || 0)}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-300 mb-1.5">Expected lifespan (years)</label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={rrLifespanYears}
+                  onChange={(e) => setRrLifespanYears(Number(e.target.value.replace(/[^\d.]/g, '')) || 0)}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-300 mb-1.5">Recurring fault count</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={rrFaultsCount}
+                  onChange={(e) => setRrFaultsCount(Number(e.target.value.replace(/[^\d]/g, '')) || 0)}
+                  className={inputCls}
+                />
+              </div>
+              <div className="sm:col-span-3 pt-1 flex flex-wrap gap-2">
+                <button
+                  type="submit"
+                  disabled={rrLoading}
+                  className="flex-1 py-2.5 bg-blue-500 hover:bg-blue-400 disabled:opacity-60 text-white rounded-lg text-sm font-semibold transition-colors"
+                >
+                  {rrLoading ? 'Analyzing...' : 'Analyze repair vs replace'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPriceQuery(rrItemName);
+                    setPriceRepairCost(String(rrRepairCost));
+                    setActiveTab('online-price');
+                  }}
+                  className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 rounded-lg text-xs font-semibold transition-colors"
+                >
+                  Check price
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    loadFailureAndHealthAnalysis();
+                    setActiveTab('failures');
+                  }}
+                  className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 rounded-lg text-xs font-semibold transition-colors"
+                >
+                  Failure &amp; Lifespan
+                </button>
+              </div>
+            </form>
+
+            {rrResult && (
+              <div className="space-y-4">
+                {/* Recommendation Summary Card */}
+                <div
+                  className={`p-5 rounded-xl border border-slate-700/70 bg-[#0d1629] border-l-4 ${
+                    isReplace ? 'border-l-rose-400' : 'border-l-emerald-400'
+                  }`}
+                >
+                  <div className="text-xs text-slate-300">Recommendation for {rrItemName || 'Equipment'}</div>
+                  <div
+                    className={`text-2xl font-extrabold mt-1 ${
+                      isReplace ? 'text-rose-400' : 'text-emerald-400'
+                    }`}
+                  >
+                    {isReplace ? 'Replace it' : 'Repair it'}
+                  </div>
+                  <div className="text-xs text-slate-300 mt-1">Main reason: {mainReason}</div>
+                </div>
+
+                {/* Cost Comparison Card */}
+                <div className="p-5 rounded-xl border border-slate-700/70 bg-[#0d1629] space-y-4">
+                  <h4 className="text-sm font-bold text-white">Cost comparison</h4>
+
+                  <div className="space-y-1.5">
+                    <div className="text-xs text-slate-200 font-semibold">This repair {inr(repairVal)}</div>
+                    <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+                      <div className="h-full bg-amber-400 rounded-full transition-all" style={{ width: pct(repairVal) }} />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-xs text-slate-200 font-semibold">Past repairs {inr(prevVal)}</div>
+                    <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+                      <div className="h-full bg-slate-300 rounded-full transition-all" style={{ width: pct(prevVal) }} />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-xs text-slate-200 font-semibold">Total repair spend {inr(totalRepair)}</div>
+                    <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+                      <div className="h-full bg-rose-400 rounded-full transition-all" style={{ width: pct(totalRepair) }} />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-xs text-slate-200 font-semibold">New unit {inr(newVal)}</div>
+                    <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+                      <div className="h-full bg-blue-500 rounded-full transition-all" style={{ width: pct(newVal) }} />
+                    </div>
+                  </div>
+                </div>
+
+                {/* What Was Checked Card */}
+                <div className="p-5 rounded-xl border border-slate-700/70 bg-[#0d1629] space-y-3">
+                  <h4 className="text-sm font-bold text-white">What was checked</h4>
+
+                  <div className="flex items-start justify-between py-2 border-b border-slate-800 text-xs">
+                    <div>
+                      <div className="font-semibold text-slate-100">Total repair spend</div>
+                      <div className="text-slate-400 mt-0.5">
+                        {inr(totalRepair)} against a limit of {inr(limit65)} (65% of new)
+                      </div>
+                    </div>
+                    <span className={`font-bold ${spendConcern ? 'text-rose-400' : 'text-emerald-400'}`}>
+                      {spendConcern ? '× Concern' : '✓ OK'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-start justify-between py-2 border-b border-slate-800 text-xs">
+                    <div>
+                      <div className="font-semibold text-slate-100">Remaining life</div>
+                      <div className="text-slate-400 mt-0.5">
+                        {remLife} of {lifeVal} years
+                      </div>
+                    </div>
+                    <span className={`font-bold ${lifeConcern ? 'text-rose-400' : 'text-emerald-400'}`}>
+                      {lifeConcern ? '× Concern' : '✓ OK'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-start justify-between pt-2 text-xs">
+                    <div>
+                      <div className="font-semibold text-slate-100">Repeat faults</div>
+                      <div className="text-slate-400 mt-0.5">
+                        {faultsVal} recorded (concern at 3 or more)
+                      </div>
+                    </div>
+                    <span className={`font-bold ${faultConcern ? 'text-rose-400' : 'text-emerald-400'}`}>
+                      {faultConcern ? '× Concern' : '✓ OK'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Next Steps Card */}
+                <div className="p-5 rounded-xl border border-slate-700/70 bg-[#0d1629] space-y-2.5 text-xs">
+                  <h4 className="text-sm font-bold text-white">Next steps</h4>
+                  <ul className="list-disc pl-5 space-y-1.5 text-slate-300">
+                    {isReplace ? (
+                      <>
+                        <li>Get a quotation for a new unit.</li>
+                        <li>Send this summary for approval.</li>
+                        <li>Check warranty, resale or e-waste disposal for the old unit.</li>
+                      </>
+                    ) : (
+                      <>
+                        <li>Check active warranty or guarantee before paying for service.</li>
+                        <li>Approve the repair quotation and log the updated cost.</li>
+                        <li>Monitor future faults—3rd defect triggers E-Waste review.</li>
+                      </>
+                    )}
+                  </ul>
+                  <p className="text-slate-400 pt-2">
+                    Final decision remains with the authorized HOD, Principal or Store In-charge.
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* TAB 8: ONLINE PURCHASING & VERIFIABLE PRICE COMPARISON (Point 10) */}
@@ -1459,7 +1521,27 @@ export const AIAssistantPage: React.FC = () => {
                         <tr key={idx}>
                           <td className="py-2 px-3 font-semibold">{item.source_platform}<div className="text-[10px] text-slate-500">{item.manufacturer}</div></td>
                           <td className="py-2 px-3 max-w-md"><div className="font-bold">{item.product_name}</div><div className="text-[10px] text-slate-500">{item.specs_summary}</div></td>
-                          <td className="py-2 px-3 text-right font-bold text-emerald-700">{item.price_inr != null ? `₹${item.price_inr.toLocaleString()}` : 'See listing'}</td>
+                          <td className="py-2 px-3 text-right font-bold text-emerald-700">
+                            {item.price_inr != null ? (
+                              <span>₹{Number(item.price_inr).toLocaleString('en-IN')}</span>
+                            ) : (
+                              <div className="inline-flex flex-col items-end gap-0.5">
+                                <button
+                                  type="button"
+                                  disabled={fetchingListingIdx === idx}
+                                  onClick={() => handleFetchSingleListingPrice(idx, item.product_url)}
+                                  className="text-sky-600 hover:text-sky-500 font-semibold underline cursor-pointer disabled:opacity-60"
+                                >
+                                  {fetchingListingIdx === idx ? 'Checking...' : 'See listing'}
+                                </button>
+                                {listingStatusMsg[idx] && (
+                                  <span className="text-[10px] font-normal text-amber-600 max-w-[180px] text-right">
+                                    {listingStatusMsg[idx]}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </td>
                           <td className="py-2 px-3 text-right"><a href={item.product_url} target="_blank" rel="noreferrer" className="text-cyan-700 font-semibold hover:underline">View</a></td>
                         </tr>
                       ))}

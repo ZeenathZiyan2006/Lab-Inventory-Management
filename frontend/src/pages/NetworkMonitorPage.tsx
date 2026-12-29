@@ -16,8 +16,22 @@ import { NetworkAuditHistory } from '../components/network/NetworkAuditHistory';
 
 export const NetworkMonitorPage: React.FC = () => {
   const { user } = useAuth();
-  const canManage = user?.role === 'SERVER' || user?.role === 'ADMIN';
+  const canManage = ['SERVER', 'ADMIN', 'HOD'].includes(user?.role || '');
   const canViewAudit = canManage || user?.role === 'PRINCIPAL';
+  const [connTest, setConnTest] = useState<{ ok: boolean; status_label: string; message: string } | null>(null);
+  const [testingConn, setTestingConn] = useState(false);
+
+  const handleTestConnection = async () => {
+    setTestingConn(true);
+    try {
+      const res = await apiRequest<any>('/network/test-connection', { method: 'POST' });
+      setConnTest(res);
+    } catch (err: any) {
+      setConnTest({ ok: false, status_label: 'Error', message: err.message || 'Connection test failed.' });
+    } finally {
+      setTestingConn(false);
+    }
+  };
 
   const [data, setData] = useState<any>(null);
   const [labs, setLabs] = useState<any[]>([]);
@@ -121,11 +135,25 @@ export const NetworkMonitorPage: React.FC = () => {
           accessed_service_or_domain: actService.trim(),
         }),
       });
-      setActMsg(
-        res.violation_detected
-          ? `Alert generated (${res.incident_code}) under ${res.network_mode} mode.`
-          : `Event logged cleanly (${res.policy_status}).`
-      );
+      if (res.violation_detected) {
+        setActMsg(`Alert generated (${res.incident_code}) under ${res.network_mode} mode.`);
+        window.dispatchEvent(
+          new CustomEvent('smvitm-show-alert-toast', {
+            detail: {
+              id: Date.now(),
+              title: `Network Policy Alert [${res.violation?.severity || 'High'}]: ${res.violation?.violation_category || 'Restricted Activity'}`,
+              message: `Device ${res.device_code} (${res.violation?.account_name || actAccountName.trim() || 'Unknown User'}) accessed '${actService.trim()}' [${res.violation?.source_of_evidence || 'Demo / Manual Test'}].`,
+              link: '/network',
+              incident_code: res.incident_code,
+              violation: res.violation,
+              is_read: false,
+              created_at: new Date().toISOString(),
+            },
+          })
+        );
+      } else {
+        setActMsg(`No violation — activity logged cleanly (${res.policy_status}).`);
+      }
       await loadAll();
     } catch (err: any) {
       setActMsg(`Error: ${err.message}`);
@@ -153,6 +181,52 @@ export const NetworkMonitorPage: React.FC = () => {
       await loadAll();
     } catch (err: any) {
       alert(err.message || 'Failed to report issue');
+    }
+  };
+
+  useEffect(() => {
+    const onViewAlert = (ev: Event) => {
+      const detail = (ev as CustomEvent).detail || {};
+      setActiveTab('alerts');
+      const incCode = detail.incident_code || detail.violation?.incident_code;
+      const list: any[] = data?.violations || [];
+      const found =
+        detail.violation ||
+        (incCode ? list.find((v) => v.incident_code === incCode) : null) ||
+        list.find((v) => detail.message && v.detected_service_or_domain && detail.message.includes(v.detected_service_or_domain)) ||
+        list[0];
+      if (found) {
+        setInvestigating(found);
+        setInvStatus(found.investigation_status || 'Open Alert');
+        setInvNotes(found.investigation_notes || '');
+      }
+    };
+    window.addEventListener('smvitm-view-network-alert', onViewAlert);
+    return () => window.removeEventListener('smvitm-view-network-alert', onViewAlert);
+  }, [data?.violations]);
+
+  const handleQuickIncidentAction = async (status: 'Acknowledged' | 'Resolved') => {
+    if (!investigating) return;
+    try {
+      const noteText =
+        invNotes.trim() ||
+        (status === 'Acknowledged'
+          ? 'Incident acknowledged by administrator for review.'
+          : 'Incident resolved and verified.');
+      await apiRequest(`/network/violations/${investigating.id}/investigate`, {
+        method: 'POST',
+        body: JSON.stringify({
+          investigation_status: status,
+          investigation_notes: noteText,
+          resolution_decision: status === 'Resolved' ? 'Resolved via Network Monitor' : 'Acknowledged',
+        }),
+      });
+      setInvestigating((prev: any) =>
+        prev ? { ...prev, investigation_status: status, investigation_notes: noteText } : null
+      );
+      await loadAll();
+    } catch (err: any) {
+      alert(err.message || `Failed to mark incident as ${status}`);
     }
   };
 
@@ -192,15 +266,37 @@ export const NetworkMonitorPage: React.FC = () => {
             <Wifi className="h-5 w-5" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-slate-900">
-              Centralized Network Monitoring &amp; Access Control
-            </h2>
+            <div className="flex items-center flex-wrap gap-2">
+              <h2 className="text-lg font-bold text-slate-900">
+                Centralized Network Monitoring &amp; Access Control
+              </h2>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                  connTest?.ok && integration.adapter_mode === 'live_enforced'
+                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
+                    : 'bg-amber-500/20 text-amber-300 border-amber-400/40'
+                }`}
+              >
+                {connTest?.ok && integration.adapter_mode === 'live_enforced' ? 'Live' : 'Demo mode'}
+              </span>
+            </div>
             <p className="text-xs text-slate-500 mt-0.5">
               {integration.display_name || 'Demonstration Mode (Software Only)'}
             </p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {canManage && (
+            <button
+              type="button"
+              disabled={testingConn}
+              onClick={handleTestConnection}
+              className="px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 rounded-xl text-xs font-semibold flex items-center gap-1"
+            >
+              <Activity className="h-3.5 w-3.5" />
+              <span>{testingConn ? 'Testing...' : 'Test connection'}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowIssueForm((v) => !v)}
@@ -220,15 +316,21 @@ export const NetworkMonitorPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Honest Integration Disclaimer */}
-      {integration.adapter_mode !== 'live_enforced' && (
-        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs flex items-start gap-2.5">
-          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" />
-          <div>
-            <strong>Mode Notice — {integration.display_name || 'Demonstration Mode'}:</strong>{' '}
-            {integration.disclaimer ||
-              'No live college firewall, router, RADIUS, or Active Directory integration is currently configured. Unverified users are shown as "Unknown User".'}
-          </div>
+      {/* Connection Test Feedback (only shown after clicking Test connection) */}
+      {connTest && (
+        <div
+          className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+            connTest.ok
+              ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+              : 'bg-rose-50 border-rose-300 text-rose-800'
+          }`}
+        >
+          <span>
+            <strong>{connTest.status_label}:</strong> {connTest.message}
+          </span>
+          <button type="button" onClick={() => setConnTest(null)} className="text-xs font-bold opacity-80 hover:opacity-100">
+            ✕
+          </button>
         </div>
       )}
 
@@ -436,30 +538,69 @@ export const NetworkMonitorPage: React.FC = () => {
 
       {activeTab === 'audit' && canViewAudit && <NetworkAuditHistory logs={auditLogs} />}
 
-      {/* Investigation Modal */}
+      {/* Incident Details & Investigation Modal */}
       {investigating && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <form onSubmit={handleSaveInvestigation} className="bg-white rounded-2xl border border-slate-200 p-5 w-full max-w-md space-y-3 text-xs">
-            <h3 className="text-sm font-bold text-slate-900">Investigate {investigating.incident_code}</h3>
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <form onSubmit={handleSaveInvestigation} className="bg-[#0b152a] text-slate-100 rounded-2xl border border-cyan-500/35 p-5 w-full max-w-lg space-y-4 text-xs shadow-2xl">
+            <div className="flex items-start justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-white">Incident Details: {investigating.incident_code}</h3>
+                <p className="text-[11px] text-cyan-300 mt-0.5">{investigating.violation_category || 'Network Policy Alert'}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInvestigating(null)}
+                className="text-slate-400 hover:text-white p-1 rounded-lg"
+                aria-label="Close incident details"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 bg-[#0f1d38] border border-slate-700/80 rounded-xl p-3">
+              <div><span className="text-slate-400 block text-[10px]">Incident ID</span><strong className="font-mono text-white">{investigating.incident_code}</strong></div>
+              <div><span className="text-slate-400 block text-[10px]">Device</span><strong className="font-mono text-white">{investigating.device_code}</strong></div>
+              <div><span className="text-slate-400 block text-[10px]">User</span><strong className="text-white">{investigating.account_name || 'Unknown User'}</strong></div>
+              <div><span className="text-slate-400 block text-[10px]">Severity</span><strong className="text-rose-300">{investigating.severity || 'High'}</strong></div>
+              <div className="col-span-2"><span className="text-slate-400 block text-[10px]">Website / Domain</span><strong className="text-sky-300 break-all">{investigating.detected_service_or_domain}</strong></div>
+              <div><span className="text-slate-400 block text-[10px]">Detected Time</span><strong className="text-slate-200">{investigating.detected_at ? new Date(investigating.detected_at).toLocaleString() : '—'}</strong></div>
+              <div><span className="text-slate-400 block text-[10px]">Current Status</span><strong className={investigating.investigation_status === 'Resolved' ? 'text-emerald-400' : investigating.investigation_status === 'Acknowledged' ? 'text-amber-300' : 'text-rose-400'}>{investigating.investigation_status || 'Open Alert'}</strong></div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => handleQuickIncidentAction('Acknowledged')}
+                className="flex-1 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold transition-colors"
+              >
+                Acknowledge
+              </button>
+              <button
+                type="button"
+                onClick={() => handleQuickIncidentAction('Resolved')}
+                className="flex-1 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold transition-colors"
+              >
+                Resolve
+              </button>
+            </div>
+
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Status</label>
-              <select value={invStatus} onChange={(e) => setInvStatus(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white">
+              <label className="block font-semibold text-slate-300 mb-1">Update Status</label>
+              <select value={invStatus} onChange={(e) => setInvStatus(e.target.value)} className="w-full px-3 py-2 border border-slate-700 rounded-xl bg-[#0f1d38] text-white">
+                <option value="Open Alert">Open Alert</option>
+                <option value="Acknowledged">Acknowledged</option>
                 <option value="Under Investigation">Under Investigation</option>
                 <option value="Resolved">Resolved</option>
                 <option value="Escalated">Escalated</option>
               </select>
             </div>
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Resolution Decision</label>
-              <input type="text" value={invDecision} onChange={(e) => setInvDecision(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              <label className="block font-semibold text-slate-300 mb-1">Investigation Notes</label>
+              <textarea required rows={2} value={invNotes} onChange={(e) => setInvNotes(e.target.value)} className="w-full px-3 py-2 border border-slate-700 rounded-xl bg-[#0f1d38] text-white" placeholder="Document findings..." />
             </div>
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">Investigation Notes</label>
-              <textarea required rows={3} value={invNotes} onChange={(e) => setInvNotes(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-xl" placeholder="Document findings..." />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setInvestigating(null)} className="px-3 py-2 rounded-xl border border-slate-300 text-slate-700 font-semibold">Cancel</button>
-              <button type="submit" className="px-3 py-2 rounded-xl bg-navy-900 text-white font-bold">Save Resolution</button>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setInvestigating(null)} className="px-3.5 py-2 rounded-xl border border-slate-600 bg-slate-800 text-slate-100 font-semibold">Close</button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold">Save Notes</button>
             </div>
           </form>
         </div>

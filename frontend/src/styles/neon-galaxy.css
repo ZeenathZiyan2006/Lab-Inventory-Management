@@ -543,3 +543,155 @@ body > .fixed.inset-0 > div {
     transition: none !important;
   }
 }
+
+/* ============================================================================
+   GLOBAL THEME HIGHLIGHTERS, READABLE OPTIONS & HOVER CONTRAST POLISH
+   Keeps printable QR matrices and white certificate cards untouched.
+   ============================================================================ */
+.neon-galaxy-shell ::selection,
+body ::selection {
+  background-color: rgba(56, 189, 248, 0.42);
+  color: #ffffff;
+}
+
+.neon-galaxy-shell :focus-visible {
+  outline: 2px solid #38bdf8 !important;
+  outline-offset: 2px;
+}
+
+/* Readable native dropdowns & options across all browsers */
+.neon-galaxy-shell select,
+body > .fixed select {
+  color-scheme: dark;
+  color: #f1f5f9 !important;
+  background-color: #0b152a !important;
+}
+.neon-galaxy-shell select option,
+body > .fixed select option {
+  background-color: #0b152a !important;
+  color: #f8fafc !important;
+}
+
+/* Subtle dark-cyan table & button hover highlighters (never flash bright white) */
+.neon-galaxy-shell tbody tr:hover,
+.neon-galaxy-shell .hover\:bg-slate-50:hover,
+.neon-galaxy-shell .hover\:bg-slate-50\/80:hover,
+.neon-galaxy-shell .hover\:bg-slate-100:hover,
+.neon-galaxy-shell .hover\:bg-slate-200:hover {
+  background-color: rgba(56, 189, 248, 0.10) !important;
+  color: #f8fafc !important;
+}
+
+/* High-contrast input placeholders */
+.neon-galaxy-shell input::placeholder,
+.neon-galaxy-shell textarea::placeholder,
+body > .fixed input::placeholder,
+body > .fixed textarea::placeholder {
+  color: #94a3b8 !important;
+  opacity: 1 !important;
+}
+
+/* Crisp readable status badges / highlight pills matching the dark-navy theme */
+.neon-galaxy-shell .bg-emerald-50,
+.neon-galaxy-shell .bg-emerald-100 {
+  background-color: rgba(16, 185, 129, 0.16) !important;
+  color: #6ee7b7 !important;
+  border-color: rgba(52, 211, 153, 0.42) !important;
+}
+.neon-galaxy-shell .bg-amber-50,
+.neon-galaxy-shell .bg-amber-100 {
+  background-color: rgba(245, 158, 11, 0.16) !important;
+  color: #fcd34d !important;
+  border-color: rgba(251, 191, 36, 0.42) !important;
+}
+.neon-galaxy-shell .bg-rose-50,
+.neon-galaxy-shell .bg-rose-100 {
+  background-color: rgba(244, 63, 94, 0.16) !important;
+  color: #fda4af !important;
+  border-color: rgba(251, 113, 133, 0.42) !important;
+}
+.neon-galaxy-shell .bg-blue-50,
+.neon-galaxy-shell .bg-blue-100,
+.neon-galaxy-shell .bg-sky-50,
+.neon-galaxy-shell .bg-sky-100 {
+  background-color: rgba(56, 189, 248, 0.16) !important;
+  color: #7dd3fc !important;
+  border-color: rgba(56, 189, 248, 0.42) !important;
+}
+.neon-galaxy-shell .bg-indigo-50,
+.neon-galaxy-shell .bg-indigo-100 {
+  background-color: rgba(99, 102, 241, 0.18) !important;
+  color: #c7d2fe !important;
+  border-color: rgba(129, 140, 248, 0.42) !important;
+}
+.neon-galaxy-shell .bg-cyan-50,
+.neon-galaxy-shell .bg-cyan-100,
+body > .fixed .bg-cyan-50,
+body > .fixed .bg-cyan-100 {
+  background-color: rgba(14, 116, 144, 0.24) !important;
+  color: #a5f3fc !important;
+  border-color: rgba(34, 211, 238, 0.45) !important;
+}
+.neon-galaxy-shell .bg-teal-50,
+.neon-galaxy-shell .bg-teal-100,
+body > .fixed .bg-teal-50,
+body > .fixed .bg-teal-100 {
+  background-color: rgba(15, 118, 110, 0.24) !important;
+  color: #99f6e4 !important;
+  border-color: rgba(45, 212, 191, 0.45) !important;
+}
+.neon-galaxy-shell .bg-purple-50,
+.neon-galaxy-shell .bg-purple-100,
+.neon-galaxy-shell .bg-violet-50,
+.neon-galaxy-shell .bg-violet-100,
+body > .fixed .bg-purple-50,
+body > .fixed .bg-purple-100,
+body > .fixed .bg-violet-50,
+body > .fixed .bg-violet-100 {
+  background-color: rgba(126, 34, 206, 0.22) !important;
+  color: #e9d5ff !important;
+  border-color: rgba(192, 132, 252, 0.45) !important;
+}
+.neon-galaxy-shell .bg-slate-200,
+.neon-galaxy-shell .bg-gray-50,
+.neon-galaxy-shell .bg-gray-100,
+body > .fixed .bg-slate-200,
+body > .fixed .bg-gray-50,
+body > .fixed .bg-gray-100 {
+  background-color: rgba(30, 41, 59, 0.72) !important;
+  color: #e2e8f0 !important;
+  border-color: rgba(100, 116, 139, 0.45) !important;
+}
+.neon-galaxy-shell .bg-cyan-50\/60,
+.neon-galaxy-shell .bg-cyan-50\/70,
+.neon-galaxy-shell .bg-blue-50\/60,
+.neon-galaxy-shell .bg-indigo-50\/60,
+.neon-galaxy-shell .bg-emerald-50\/60,
+.neon-galaxy-shell .bg-amber-50\/60,
+.neon-galaxy-shell .bg-rose-50\/60,
+.neon-galaxy-shell .bg-slate-50\/70,
+.neon-galaxy-shell .bg-slate-50\/80 {
+  background-color: rgba(15, 29, 56, 0.85) !important;
+  color: #e2e8f0 !important;
+  border-color: rgba(56, 189, 248, 0.30) !important;
+}
+
+/* Ensure dark text utility classes inside tinted badges stay readable */
+.neon-galaxy-shell .bg-emerald-50 *, .neon-galaxy-shell .bg-emerald-100 * { color: inherit; }
+.neon-galaxy-shell .bg-amber-50 *, .neon-galaxy-shell .bg-amber-100 * { color: inherit; }
+.neon-galaxy-shell .bg-rose-50 *, .neon-galaxy-shell .bg-rose-100 * { color: inherit; }
+.neon-galaxy-shell .bg-blue-50 *, .neon-galaxy-shell .bg-blue-100 * { color: inherit; }
+.neon-galaxy-shell .bg-sky-50 *, .neon-galaxy-shell .bg-sky-100 * { color: inherit; }
+.neon-galaxy-shell .bg-indigo-50 *, .neon-galaxy-shell .bg-indigo-100 * { color: inherit; }
+.neon-galaxy-shell .bg-cyan-50 *, .neon-galaxy-shell .bg-cyan-100 *,
+body > .fixed .bg-cyan-50 *, body > .fixed .bg-cyan-100 * { color: #cffafe !important; }
+.neon-galaxy-shell .bg-teal-50 *, .neon-galaxy-shell .bg-teal-100 * { color: #ccfbf1 !important; }
+.neon-galaxy-shell .bg-purple-50 *, .neon-galaxy-shell .bg-purple-100 *,
+.neon-galaxy-shell .bg-violet-50 *, .neon-galaxy-shell .bg-violet-100 * { color: #f3e8ff !important; }
+
+/* Keep white printable E-Waste Disposal Certificate card crisp for printing */
+.neon-galaxy-shell .print-certificate-card,
+.neon-galaxy-shell .print-certificate-card * {
+  background-color: revert;
+  color: revert;
+}

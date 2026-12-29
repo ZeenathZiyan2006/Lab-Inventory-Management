@@ -171,7 +171,7 @@ def _user_can_view_exchange(user: User, ex: LabExchangeRequest) -> bool:
 
 
 def _user_is_involved_hod(user: User, ex: LabExchangeRequest) -> bool:
-    if is_admin_or_server(user):
+    if user.role == UserRole.ADMIN:
         return True
     if user.role != UserRole.HOD:
         return False
@@ -334,14 +334,14 @@ def respond_internal_exchange(
     exchange_id: int,
     payload: InternalExchangeRespond,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.HOD, UserRole.ADMIN, UserRole.SERVER]))
+    current_user: User = Depends(require_roles([UserRole.HOD, UserRole.ADMIN]))
 ):
     ex = db.query(LabExchangeRequest).filter(LabExchangeRequest.id == exchange_id).first()
     if not ex:
         raise HTTPException(status_code=404, detail="Exchange request not found")
     if ex.exchange_type != ExchangeType.INTERNAL:
         raise HTTPException(status_code=400, detail="This action is only valid for Internal Lab Exchange requests")
-    if ex.receiving_hod_id != current_user.id and not is_admin_or_server(current_user):
+    if ex.receiving_hod_id != current_user.id and current_user.role != UserRole.ADMIN:
         raise HTTPException(status_code=403, detail="Only the receiving laboratory HOD can respond to this internal request")
     if ex.status in [ExchangeStatus.COMPLETED, ExchangeStatus.CANCELLED, ExchangeStatus.REJECTED_BY_HOD, ExchangeStatus.REJECTED_BY_PRINCIPAL]:
         raise HTTPException(status_code=400, detail=f"Cannot respond when status is '{ex.status.value}'")
@@ -479,7 +479,7 @@ def set_principal_permission_choice(
     exchange_id: int,
     payload: ExchangePrincipalPermissionChoice,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.HOD, UserRole.ADMIN, UserRole.SERVER]))
+    current_user: User = Depends(require_roles([UserRole.HOD, UserRole.ADMIN]))
 ):
     """HOD chooses whether Principal permission is required ('Yes' -> forwards & waits for Principal; 'No' -> allows direct Lab Instructor instruction on same page)."""
     ex = db.query(LabExchangeRequest).filter(LabExchangeRequest.id == exchange_id).first()
@@ -525,7 +525,7 @@ def hod_external_action(
     exchange_id: int,
     payload: ExchangeHodExternalAction,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.HOD, UserRole.ADMIN, UserRole.SERVER]))
+    current_user: User = Depends(require_roles([UserRole.HOD, UserRole.ADMIN]))
 ):
     ex = db.query(LabExchangeRequest).filter(LabExchangeRequest.id == exchange_id).first()
     if not ex:
@@ -587,8 +587,10 @@ def forward_to_principal(
     exchange_id: int,
     payload: ExchangeForwardToPrincipal,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.HOD, UserRole.ADMIN, UserRole.SERVER]))
+    current_user: User = Depends(get_current_user)
 ):
+    if current_user.role not in [UserRole.HOD, UserRole.ADMIN]:
+        raise HTTPException(status_code=403, detail="Only an involved HOD can forward this request to the Principal. Server cannot perform HOD actions.")
     ex = db.query(LabExchangeRequest).filter(LabExchangeRequest.id == exchange_id).first()
     if not ex:
         raise HTTPException(status_code=404, detail="Exchange request not found")
@@ -644,8 +646,10 @@ def principal_decision(
     exchange_id: int,
     payload: ExchangePrincipalDecision,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.PRINCIPAL, UserRole.ADMIN, UserRole.SERVER]))
+    current_user: User = Depends(get_current_user)
 ):
+    if current_user.role not in [UserRole.PRINCIPAL, UserRole.ADMIN]:
+        raise HTTPException(status_code=403, detail="Only the Principal can approve or reject this exchange request. Server cannot approve or reject.")
     ex = db.query(LabExchangeRequest).filter(LabExchangeRequest.id == exchange_id).first()
     if not ex:
         raise HTTPException(status_code=404, detail="Exchange request not found")
@@ -724,7 +728,7 @@ def forward_to_instructor(
     exchange_id: int,
     payload: ExchangeForwardToInstructor,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles([UserRole.HOD, UserRole.ADMIN, UserRole.SERVER]))
+    current_user: User = Depends(require_roles([UserRole.HOD, UserRole.ADMIN]))
 ):
     ex = db.query(LabExchangeRequest).filter(LabExchangeRequest.id == exchange_id).first()
     if not ex:

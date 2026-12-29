@@ -3,6 +3,7 @@ AI API Endpoints for SMVITM Inventory Management System
 Serves Fault Classification, Smart Assistant, Demand Forecasting, Reorder Recommendations, and Model Health.
 """
 from fastapi import APIRouter, Depends, HTTPException, status, Query
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from typing import List, Optional, Dict, Any
 
@@ -28,6 +29,7 @@ from app.ai.model_registry import registry
 from app.ai.smart_analytics import (
     classify_inventory_item,
     generate_plain_english_inventory_report,
+    fetch_price_from_listing_url,
     analyze_equipment_failures,
     analyze_repair_vs_replace,
     analyze_warranty_and_lifespan_health,
@@ -200,3 +202,19 @@ def post_online_price_compare(
         repair_cost_estimate=payload.repair_cost_estimate,
         asset_id=payload.asset_id,
     )
+
+
+class FetchListingPriceRequest(BaseModel):
+    product_url: str
+
+
+@router.post("/fetch-listing-price")
+def post_fetch_listing_price(
+    payload: FetchListingPriceRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Fetches the live verified INR price directly from a single Amazon India or Flipkart listing URL."""
+    if current_user.role not in [UserRole.SERVER, UserRole.ADMIN, UserRole.HOD, UserRole.PRINCIPAL]:
+        raise HTTPException(status_code=403, detail="Authorized roles only: Server, HOD, Principal, or Admin.")
+    return fetch_price_from_listing_url(db=db, product_url=payload.product_url, user=current_user)

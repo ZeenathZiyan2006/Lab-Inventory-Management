@@ -66,7 +66,15 @@ export const LoginPage: React.FC = () => {
   const [role, setRole] = useState<'LAB_INSTRUCTOR' | 'TECHNICIAN'>('LAB_INSTRUCTOR');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [pendingOtpEmail, setPendingOtpEmail] = useState<string | null>(null);
+  const [otpCode, setOtpCode] = useState('');
   const [demoOpen, setDemoOpen] = useState(true);
+
+  const isValidSodeEmail = (raw: string) => {
+    const clean = raw.trim().toLowerCase();
+    const parts = clean.split('@');
+    return parts.length === 2 && Boolean(parts[0]) && !clean.includes(' ') && parts[1] === 'sode-edu.in';
+  };
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -90,8 +98,8 @@ export const LoginPage: React.FC = () => {
       setError('Full name must be at least 2 characters.');
       return;
     }
-    if (!email.trim()) {
-      setError('Please enter your institutional email address.');
+    if (!email.trim() || !isValidSodeEmail(email)) {
+      setError('Please use your @sode-edu.in email address.');
       return;
     }
     if (password.length < 6) {
@@ -106,16 +114,7 @@ export const LoginPage: React.FC = () => {
     setLoading(true);
 
     try {
-      const data = await apiRequest<{
-        access_token: string;
-        token_type: string;
-        role: any;
-        email: string;
-        full_name: string;
-        id?: number;
-        department_id?: number;
-        assigned_labs: number[];
-      }>('/auth/register', {
+      const data = await apiRequest<any>('/auth/register', {
         method: 'POST',
         body: JSON.stringify({
           full_name: trimmedFullName,
@@ -126,7 +125,12 @@ export const LoginPage: React.FC = () => {
         }),
       });
 
-      // Successful registration: immediately establish authenticated session with database record
+      if (data.verification_required) {
+        setPendingOtpEmail(data.email || email.trim().toLowerCase());
+        setSuccessMessage(data.message || 'Enter the 6-digit verification OTP sent to your email.');
+        return;
+      }
+
       login(data.access_token, {
         id: data.id || 0,
         email: data.email,
@@ -142,14 +146,40 @@ export const LoginPage: React.FC = () => {
     }
   };
 
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingOtpEmail || !otpCode.trim()) return;
+    setError(null);
+    setLoading(true);
+    try {
+      const data = await apiRequest<any>('/auth/verify-email', {
+        method: 'POST',
+        body: JSON.stringify({ email: pendingOtpEmail, otp: otpCode.trim() }),
+      });
+      setPendingOtpEmail(null);
+      setOtpCode('');
+      login(data.access_token, {
+        id: data.id || 0,
+        email: data.email,
+        full_name: data.full_name,
+        role: data.role,
+        department_id: data.department_id,
+        assigned_labs: data.assigned_labs,
+      });
+    } catch (err: any) {
+      setError(err.message || 'Invalid verification OTP.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setSuccessMessage(null);
 
-    const trimmedFullName = fullName.trim();
-    if (!trimmedFullName) {
-      setError('Please enter your full name.');
+    if (!isValidSodeEmail(email)) {
+      setError('Please use your @sode-edu.in email address.');
       return;
     }
 
@@ -177,30 +207,11 @@ export const LoginPage: React.FC = () => {
         body: formData.toString(),
       });
 
-      // Compare entered name with registered name ignoring case, honorifics, and whitespace
-      const registeredName = (data.full_name || '').trim().toLowerCase();
-      const enteredName = trimmedFullName.toLowerCase();
-
-      // Normalize honorifics and allow partial or clean match
-      const normalize = (s: string) => s.replace(/^(dr\.|prof\.|mr\.|mrs\.|ms\.)\s*/i, '').replace(/[\s\.]+/g, '');
-      const normReg = normalize(registeredName);
-      const normEnt = normalize(enteredName);
-
-      const isMatch = registeredName === enteredName || 
-                      normReg === normEnt || 
-                      normReg.includes(normEnt) || 
-                      normEnt.includes(normReg);
-
-      if (registeredName && !isMatch) {
-        setError('The entered full name does not match this account.');
-        return;
-      }
-
       // Successful verification: use the authenticated user's genuine database record
       login(data.access_token, {
         id: data.id || 0,
         email: data.email,
-        full_name: data.full_name || trimmedFullName,
+        full_name: data.full_name,
         role: data.role,
         department_id: data.department_id,
         assigned_labs: data.assigned_labs,
@@ -453,30 +464,10 @@ export const LoginPage: React.FC = () => {
 
             {/* ================= MODE: LOGIN FORM ================= */}
             {mode === 'login' ? (
-              <form onSubmit={handleSubmit} className="space-y-3.5">
-                {/* 1. Full Name Field (Required consistency check) */}
+              <form onSubmit={handleSubmit} method="post" autoComplete="on" className="space-y-3.5">
+                {/* 1. Institutional Email Address */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-800 mb-1">
-                    Full Name <span className="text-rose-600">*</span>
-                  </label>
-                  <div className="relative rounded-xl border border-slate-300 bg-slate-50/90 focus-within:border-[#800B35] focus-within:ring-2 focus-within:ring-[#800B35]/20 focus-within:bg-white transition shadow-xs">
-                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
-                      <UserIcon className="h-4 w-4 text-slate-500" />
-                    </div>
-                    <input
-                      type="text"
-                      required
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Enter your registered full name"
-                      className="w-full pl-10 pr-3.5 py-2.5 bg-transparent text-sm text-slate-900 placeholder-slate-400 outline-none rounded-xl font-medium"
-                    />
-                  </div>
-                </div>
-
-                {/* 2. Institutional Email Address */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-800 mb-1">
+                  <label htmlFor="login-email" className="block text-xs font-bold text-slate-800 mb-1">
                     Institutional Email Address <span className="text-rose-600">*</span>
                   </label>
                   <div className="relative rounded-xl border border-slate-300 bg-slate-50/90 focus-within:border-[#800B35] focus-within:ring-2 focus-within:ring-[#800B35]/20 focus-within:bg-white transition shadow-xs">
@@ -484,19 +475,22 @@ export const LoginPage: React.FC = () => {
                       <Mail className="h-4 w-4 text-slate-500" />
                     </div>
                     <input
+                      id="login-email"
+                      name="username"
                       type="email"
+                      autoComplete="username"
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="Enter your institutional email"
-                      className="w-full pl-10 pr-3.5 py-2.5 bg-transparent text-sm text-slate-900 placeholder-slate-400 outline-none rounded-xl font-mono text-xs"
+                      placeholder="ex: user@sode-edu.in"
+                      className="w-full pl-10 pr-3.5 py-2.5 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 outline-none rounded-xl font-mono text-xs"
                     />
                   </div>
                 </div>
 
-                {/* 3. Password Field with Show/Hide Toggle */}
+                {/* 2. Password Field with Show/Hide Toggle */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-800 mb-1">
+                  <label htmlFor="login-password" className="block text-xs font-bold text-slate-800 mb-1">
                     Password <span className="text-rose-600">*</span>
                   </label>
                   <div className="relative rounded-xl border border-slate-300 bg-slate-50/90 focus-within:border-[#800B35] focus-within:ring-2 focus-within:ring-[#800B35]/20 focus-within:bg-white transition shadow-xs">
@@ -504,7 +498,10 @@ export const LoginPage: React.FC = () => {
                       <Lock className="h-4 w-4 text-slate-500" />
                     </div>
                     <input
+                      id="login-password"
+                      name="password"
                       type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
@@ -526,7 +523,7 @@ export const LoginPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* 4. Primary Sign In Button: Authentic SMVITM Crimson with Aesthetic Gradient */}
+                {/* 3. Primary Sign In Button: Authentic SMVITM Crimson with Aesthetic Gradient */}
                 <button
                   type="submit"
                   disabled={loading}
@@ -573,8 +570,8 @@ export const LoginPage: React.FC = () => {
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="e.g. monisha@sode-edu.in"
-                      className="w-full pl-10 pr-3.5 py-2 bg-transparent text-sm text-slate-900 placeholder-slate-400 outline-none rounded-xl font-mono text-xs"
+                      placeholder="ex: user@sode-edu.in"
+                      className="w-full pl-10 pr-3.5 py-2 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 outline-none rounded-xl font-mono text-xs"
                     />
                   </div>
                 </div>
@@ -644,18 +641,52 @@ export const LoginPage: React.FC = () => {
               </form>
             )}
 
-            {/* 5. OR Divider */}
-            <div className="relative my-3 text-center">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-slate-200" />
-              </div>
-              <span className="relative bg-white px-3 text-[11px] font-semibold text-slate-400 tracking-wider uppercase">
-                OR
-              </span>
-            </div>
+            {/* OTP Email Verification Step (Shown after Registration) */}
+            {pendingOtpEmail && (
+              <form onSubmit={handleVerifyOtp} className="mt-3 p-4 rounded-2xl bg-cyan-50 border border-cyan-200 space-y-2.5 text-xs">
+                <div className="font-bold text-slate-900">Verify Email: {pendingOtpEmail}</div>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  required
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                  placeholder="Enter 6-digit OTP"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl font-mono text-sm text-slate-900 tracking-widest text-center"
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => { setPendingOtpEmail(null); setOtpCode(''); }}
+                    className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 font-semibold"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="flex-1 py-2 rounded-xl bg-[#800B35] hover:bg-[#660829] text-white font-bold"
+                  >
+                    {loading ? 'Verifying...' : 'Verify & Activate'}
+                  </button>
+                </div>
+              </form>
+            )}
 
-            {/* 6. Quick Role Selector Buttons */}
-            <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200/90 p-2 shadow-inner">
+            {/* 5. OR Divider & Development Test Accounts (DEV mode only — stripped from production build) */}
+            {import.meta.env.DEV && (
+              <>
+                <div className="relative my-3 text-center">
+                  <div className="absolute inset-0 flex items-center">
+                    <div className="w-full border-t border-slate-200" />
+                  </div>
+                  <span className="relative bg-white px-3 text-[11px] font-semibold text-slate-400 tracking-wider uppercase">
+                    OR
+                  </span>
+                </div>
+
+                <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200/90 p-2 shadow-inner">
                 <button
                   type="button"
                   onClick={() => setDemoOpen(!demoOpen)}
@@ -732,6 +763,8 @@ export const LoginPage: React.FC = () => {
                   </div>
                 )}
             </div>
+              </>
+            )}
           </div>
 
           {/* 7. Card Footer: Security & Role Compliance */}

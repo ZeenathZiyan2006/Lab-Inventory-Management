@@ -178,9 +178,9 @@ def resolve_qr_scan(
     qr_token: str,
     request: Request = None,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_optional_current_user)
+    current_user: User = Depends(get_current_user)
 ):
-    """Securely resolves an opaque QR token, asset tag, or direct URL and returns item details."""
+    """Securely resolves a QR token, asset tag, or direct URL and enforces role-based access on the backend."""
     clean_token, stripped_token = extract_clean_token(qr_token, request)
 
     # Case 1: Direct Asset QR or Tag match
@@ -259,16 +259,16 @@ def resolve_qr_scan(
 
     raise HTTPException(
         status_code=404,
-        detail=f"No matching asset, laboratory or bulk item found for identifier '{clean_token}'"
+        detail="Item not found"
     )
 
 @router.post("/lookup")
 def manual_qr_lookup(
     payload: QRLookupRequest,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_optional_current_user)
+    current_user: User = Depends(get_current_user)
 ):
-    """Allows lookup of any QR token, Asset ID, Serial Number, or Web URL with full guest/authenticated support."""
+    """Allows authenticated lookup of any QR token, Asset ID, Serial Number, or Web URL."""
     return resolve_qr_scan(qr_token=payload.identifier, request=None, db=db, current_user=current_user)
 
 @router.get("/label/{asset_id}")

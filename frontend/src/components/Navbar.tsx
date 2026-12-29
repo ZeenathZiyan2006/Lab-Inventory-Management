@@ -45,9 +45,10 @@ interface DispatchedEmail {
 interface NavbarProps {
   onOpenQRScanner: () => void;
   onToggleMobileSidebar: () => void;
+  onNavigate?: (page: string) => void;
 }
 
-export const Navbar: React.FC<NavbarProps> = ({ onOpenQRScanner, onToggleMobileSidebar }) => {
+export const Navbar: React.FC<NavbarProps> = ({ onOpenQRScanner, onToggleMobileSidebar, onNavigate }) => {
   const { user, logout } = useAuth();
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -172,6 +173,51 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenQRScanner, onToggleMobileS
       return () => window.removeEventListener('keydown', handleKeyDown);
     }
   }, [showProfileModal, showNotifications, showEmailModal, activeAlertToast]);
+
+  useEffect(() => {
+    const onShowToast = (ev: Event) => {
+      const detail = (ev as CustomEvent).detail;
+      if (detail?.title) {
+        setActiveAlertToast(detail);
+      }
+    };
+    window.addEventListener('smvitm-show-alert-toast', onShowToast);
+    return () => window.removeEventListener('smvitm-show-alert-toast', onShowToast);
+  }, []);
+
+  const isNetworkAlertToast = (n: { title?: string; link?: string } | null) => {
+    if (!n) return false;
+    return (
+      (n.link || '').startsWith('/network') ||
+      (n.title || '').toLowerCase().includes('network policy alert')
+    );
+  };
+
+  const navigateFromLink = (link?: string) => {
+    const clean = (link || '/transfers').replace(/^\/+/, '').split('?')[0].split('#')[0] || 'transfers';
+    if (onNavigate) {
+      onNavigate(clean);
+    } else {
+      window.location.href = `/${clean}`;
+    }
+  };
+
+  const handleOpenToastAction = () => {
+    if (!activeAlertToast) return;
+    const toast = activeAlertToast;
+    setActiveAlertToast(null);
+    if (isNetworkAlertToast(toast)) {
+      if (onNavigate) onNavigate('network');
+      setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('smvitm-view-network-alert', { detail: toast }));
+      }, 60);
+    } else {
+      navigateFromLink(toast.link || '/transfers');
+      setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('smvitm-open-transfer', { detail: toast }));
+      }, 120);
+    }
+  };
 
   const getRoleLabel = (role: UserRole) => {
     switch (role) {
@@ -416,13 +462,11 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenQRScanner, onToggleMobileS
               </span>
               <div className="flex space-x-2">
                 <button
-                  onClick={() => {
-                    setActiveAlertToast(null);
-                    window.location.href = activeAlertToast.link || '/transfers';
-                  }}
+                  type="button"
+                  onClick={handleOpenToastAction}
                   className="px-3.5 py-1.5 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold text-xs rounded-xl transition shadow-[0_0_12px_rgba(16,185,129,0.4)] active:scale-95 flex items-center space-x-1"
                 >
-                  <span>Open Transfers</span>
+                  <span>{isNetworkAlertToast(activeAlertToast) ? 'View Alert' : 'Open Transfers'}</span>
                   <ExternalLink className="h-3.5 w-3.5 ml-1" />
                 </button>
               </div>
@@ -508,13 +552,14 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenQRScanner, onToggleMobileS
                         From: <span className="text-slate-200">{email.from_email}</span> &bull; To: <span className="text-slate-200">{email.to_email}</span>
                       </div>
                       <button
+                        type="button"
                         onClick={() => {
                           setShowEmailModal(false);
-                          window.location.href = email.link || '/transfers';
+                          navigateFromLink(email.link || '/transfers');
                         }}
                         className="px-3 py-1 bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-300 border border-cyan-500/40 rounded-lg font-bold transition flex items-center space-x-1 active:scale-95"
                       >
-                        <span>Open Transfer</span>
+                        <span>{isNetworkAlertToast({ title: email.subject, link: email.link }) ? 'View Alert' : 'Open Transfer'}</span>
                         <ExternalLink className="h-3 w-3" />
                       </button>
                     </div>
