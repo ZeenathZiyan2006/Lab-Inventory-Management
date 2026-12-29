@@ -335,8 +335,11 @@ def trigger_lab_diagnostics(
 @router.post("/simulate-iot")
 def simulate_iot_event(
     asset_id: str = Query(..., description="Asset identifier to simulate on"),
-    event_type: str = Query("fault", enum=["fault", "healthy", "overheating", "ram_fail"]),
-    db: Session = Depends(get_db),
+event_type: str = Query(
+    "fault",
+    pattern="^(fault|healthy|overheating|ram_fail)$",
+    description="Type of IoT event to simulate"
+),    db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
     """
