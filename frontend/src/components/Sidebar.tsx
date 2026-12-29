@@ -91,7 +91,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'transfers' as PageId,
-      label: 'Lab Exchange & Transfers',
+      label: 'Lab Equipment Exchange & Transfers',
       icon: ArrowLeftRight,
       roles: ['ADMIN', 'SERVER', 'LAB_INSTRUCTOR', 'HOD', 'PRINCIPAL', 'EXTERNAL_HOD']
     },

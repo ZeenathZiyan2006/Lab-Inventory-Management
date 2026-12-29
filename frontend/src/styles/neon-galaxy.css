@@ -670,9 +670,38 @@ body > .fixed .bg-gray-100 {
 .neon-galaxy-shell .bg-amber-50\/60,
 .neon-galaxy-shell .bg-rose-50\/60,
 .neon-galaxy-shell .bg-slate-50\/70,
-.neon-galaxy-shell .bg-slate-50\/80 {
-  background-color: rgba(15, 29, 56, 0.85) !important;
-  color: #e2e8f0 !important;
+.neon-galaxy-shell .bg-slate-50\/80,
+.neon-galaxy-shell [class*="bg-indigo-50/"]:not(.assistant-isolated *):not(.print-certificate-card *),
+.neon-galaxy-shell [class*="bg-blue-50/"]:not(.assistant-isolated *):not(.print-certificate-card *),
+.neon-galaxy-shell [class*="bg-sky-50/"]:not(.assistant-isolated *):not(.print-certificate-card *),
+.neon-galaxy-shell [class*="bg-cyan-50/"]:not(.assistant-isolated *):not(.print-certificate-card *),
+.neon-galaxy-shell [class*="bg-teal-50/"]:not(.assistant-isolated *):not(.print-certificate-card *),
+.neon-galaxy-shell [class*="bg-emerald-50/"]:not(.assistant-isolated *):not(.print-certificate-card *),
+.neon-galaxy-shell [class*="bg-amber-50/"]:not(.assistant-isolated *):not(.print-certificate-card *),
+.neon-galaxy-shell [class*="bg-orange-50/"]:not(.assistant-isolated *):not(.print-certificate-card *),
+.neon-galaxy-shell [class*="bg-rose-50/"]:not(.assistant-isolated *):not(.print-certificate-card *),
+.neon-galaxy-shell [class*="bg-purple-50/"]:not(.assistant-isolated *):not(.print-certificate-card *),
+.neon-galaxy-shell [class*="bg-violet-50/"]:not(.assistant-isolated *):not(.print-certificate-card *),
+.neon-galaxy-shell [class*="bg-slate-50/"]:not(.assistant-isolated *):not(.print-certificate-card *),
+.neon-galaxy-shell [class*="bg-slate-100/"]:not(.assistant-isolated *):not(.print-certificate-card *),
+.neon-galaxy-shell [class*="bg-gray-50/"]:not(.assistant-isolated *):not(.print-certificate-card *),
+.neon-galaxy-shell [class*="bg-gray-100/"]:not(.assistant-isolated *):not(.print-certificate-card *),
+.neon-galaxy-shell [class*="bg-indigo-100/"]:not(.assistant-isolated *):not(.print-certificate-card *),
+.neon-galaxy-shell [class*="bg-blue-100/"]:not(.assistant-isolated *):not(.print-certificate-card *),
+.neon-galaxy-shell [class*="bg-emerald-100/"]:not(.assistant-isolated *):not(.print-certificate-card *),
+.neon-galaxy-shell [class*="bg-amber-100/"]:not(.assistant-isolated *):not(.print-certificate-card *),
+.neon-galaxy-shell [class*="bg-rose-100/"]:not(.assistant-isolated *):not(.print-certificate-card *),
+.neon-galaxy-shell [class*="bg-purple-100/"]:not(.assistant-isolated *):not(.print-certificate-card *),
+body > .fixed [class*="bg-indigo-50/"],
+body > .fixed [class*="bg-blue-50/"],
+body > .fixed [class*="bg-slate-50/"],
+body > .fixed [class*="bg-slate-100/"],
+body > .fixed [class*="bg-gray-50/"],
+body > .fixed [class*="bg-emerald-50/"],
+body > .fixed [class*="bg-amber-50/"],
+body > .fixed [class*="bg-rose-50/"] {
+  background-color: rgba(13, 22, 41, 0.92) !important;
+  color: #f1f5f9 !important;
   border-color: rgba(56, 189, 248, 0.30) !important;
 }
 

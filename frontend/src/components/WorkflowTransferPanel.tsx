@@ -934,14 +934,6 @@ export const WorkflowTransferPanel: React.FC<Props> = ({ mode }) => {
         </button>
       </div>
 
-      {/* Role Sub-notice for Server (Human User Role) */}
-      {isServer && (
-        <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-4 py-3 text-xs text-cyan-200 flex items-center gap-2">
-          <AlertTriangle className="h-4 w-4 text-cyan-400 shrink-0" />
-          <span><strong>SERVER</strong> is a human monitoring user role (not the backend FastAPI server). SERVER users have read-only visibility here and can never initiate, approve, reject, or confirm equipment transfers.</span>
-        </div>
-      )}
-
       {/* Feedback Banner */}
       {banner && (
         <div
