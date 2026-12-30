@@ -1095,8 +1095,8 @@ export const RequestsPage: React.FC = () => {
       {/* ======================================================== */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full overflow-hidden border border-slate-200">
-            <div className="bg-navy-900 text-white p-4 flex justify-between items-center">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200">
+            <div className="bg-navy-900 text-white p-4 flex justify-between items-center shrink-0">
               <div className="flex items-center space-x-2">
                 <ShoppingCart className="h-5 w-5 text-cyan-400" />
                 <h3 className="font-semibold text-sm">Create Equipment Purchase / Replacement Request</h3>
@@ -1106,7 +1106,7 @@ export const RequestsPage: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleCreateRequest} className="p-6 space-y-3.5 text-xs">
+            <form onSubmit={handleCreateRequest} className="p-6 space-y-3.5 text-xs overflow-y-auto flex-1 min-h-0">
               {formError && (
                 <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl">
                   {formError}
