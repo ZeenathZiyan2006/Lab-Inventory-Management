@@ -69,6 +69,46 @@ export const LoginPage: React.FC = () => {
   const [pendingOtpEmail, setPendingOtpEmail] = useState<string | null>(null);
   const [otpCode, setOtpCode] = useState('');
   const [demoOpen, setDemoOpen] = useState(true);
+  const [rememberRoleEmail, setRememberRoleEmail] = useState(false);
+
+  const SAVED_ROLE_EMAILS_KEY = 'smvitm_saved_role_emails';
+  const loadSavedRoleEmails = (): Record<string, string> => {
+    try {
+      const raw = window.localStorage.getItem(SAVED_ROLE_EMAILS_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  };
+  const [savedRoleEmails, setSavedRoleEmails] = useState<Record<string, string>>(() => loadSavedRoleEmails());
+
+  const saveEmailForRole = (targetRole: string, targetEmail: string) => {
+    try {
+      const clean = targetEmail.trim().toLowerCase();
+      if (!targetRole || !clean) return;
+      const next = { ...loadSavedRoleEmails(), [targetRole]: clean };
+      window.localStorage.setItem(SAVED_ROLE_EMAILS_KEY, JSON.stringify(next));
+      setSavedRoleEmails(next);
+    } catch {
+      // Ignore storage errors (e.g., restricted browser mode)
+    }
+  };
+
+  const forgetEmailForRole = (targetRole: string) => {
+    try {
+      const next = { ...loadSavedRoleEmails() };
+      delete next[targetRole];
+      window.localStorage.setItem(SAVED_ROLE_EMAILS_KEY, JSON.stringify(next));
+      setSavedRoleEmails(next);
+      setEmail('');
+      setPassword('');
+      setRememberRoleEmail(false);
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   const isValidSodeEmail = (raw: string) => {
     const clean = raw.trim().toLowerCase();
@@ -207,6 +247,11 @@ export const LoginPage: React.FC = () => {
         body: formData.toString(),
       });
 
+      // Save only the email address for this role if the user explicitly opted in (never save passwords)
+      if (rememberRoleEmail && data.role && data.email) {
+        saveEmailForRole(data.role, data.email);
+      }
+
       // Successful verification: use the authenticated user's genuine database record
       login(data.access_token, {
         id: data.id || 0,
@@ -226,6 +271,10 @@ export const LoginPage: React.FC = () => {
   const selectRoleOnly = (selectedRole: 'LAB_INSTRUCTOR' | 'HOD' | 'PRINCIPAL' | 'ADMIN' | 'SERVER' | 'EXTERNAL_HOD') => {
     setRole(selectedRole);
     setError(null);
+    const saved = loadSavedRoleEmails()[selectedRole] || '';
+    setEmail(saved);
+    setPassword('');
+    setRememberRoleEmail(Boolean(saved));
   };
 
   return (
@@ -518,6 +567,28 @@ export const LoginPage: React.FC = () => {
                       )}
                     </button>
                   </div>
+                </div>
+
+                {/* Opt-in Remember Email Per Role (Never stores passwords) */}
+                <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px]">
+                  <label className="inline-flex items-center gap-1.5 text-slate-600 font-medium cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={rememberRoleEmail}
+                      onChange={(e) => setRememberRoleEmail(e.target.checked)}
+                      className="rounded border-slate-300 text-[#800B35] focus:ring-[#800B35]/30"
+                    />
+                    <span>Remember email for this role on this device</span>
+                  </label>
+                  {savedRoleEmails[role] && (
+                    <button
+                      type="button"
+                      onClick={() => forgetEmailForRole(role)}
+                      className="text-rose-600 hover:text-rose-800 font-semibold underline shrink-0"
+                    >
+                      Forget
+                    </button>
+                  )}
                 </div>
 
                 {/* 3. Primary Sign In Button: Authentic SMVITM Crimson with Aesthetic Gradient */}
