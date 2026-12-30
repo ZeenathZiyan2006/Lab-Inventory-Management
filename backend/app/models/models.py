@@ -15,6 +15,13 @@ class UserRole(str, enum.Enum):
     SERVER = "SERVER"
     EXTERNAL_HOD = "EXTERNAL_HOD"
 
+
+USER_ROLE_DB_ENUM = Enum(
+    UserRole,
+    name="userrole",
+    metadata=Base.metadata
+)
+
 class AssetStatus(str, enum.Enum):
     WORKING = "Working"
     FAULT_REPORTED = "Fault reported"
@@ -36,7 +43,7 @@ class FaultStatus(str, enum.Enum):
     ASSIGNED = "Assigned"
     IN_PROGRESS = "In Progress"
     WAITING_FOR_PARTS = "Waiting for Parts"
-    AWAITING_VERIFICATION = "Repair Completed — Awaiting Verification"
+    AWAITING_VERIFICATION = "Repair Completed â€” Awaiting Verification"
     RESOLVED = "Resolved"
     CLOSED = "Verified and Closed"
     REJECTED = "Rejected"
@@ -166,7 +173,7 @@ class User(Base):
     email = Column(String(120), unique=True, index=True, nullable=False)
     full_name = Column(String(120), nullable=False)
     hashed_password = Column(String(255), nullable=False)
-    role = Column(Enum(UserRole), nullable=False)
+    role = Column(USER_ROLE_DB_ENUM, nullable=False)
     department_id = Column(Integer, ForeignKey("departments.id"), nullable=True)
     phone_number = Column(String(20), nullable=True)
     is_active = Column(Boolean, default=True)
@@ -746,14 +753,14 @@ class Notification(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=True)  # Specific user or role-wide
-    role = Column(Enum(UserRole), nullable=True)                     # If role-wide broadcast
+    role = Column(USER_ROLE_DB_ENUM, nullable=True)                     # If role-wide broadcast
     title = Column(String(150), nullable=False)
     message = Column(Text, nullable=False)
     link = Column(String(255), nullable=True)
     is_read = Column(Boolean, default=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
-    user = relationship("User")
+user     = relationship("User")
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"
@@ -1356,7 +1363,7 @@ class NetworkModePolicy(Base):
     heartbeat_interval_sec = Column(Integer, default=30, nullable=False)
     offline_threshold_sec = Column(Integer, default=120, nullable=False)
     adapter_mode = Column(String(40), default="demonstration", nullable=False)  # demonstration, read_only, live_enforced
-    enforcement_status = Column(String(80), default="Simulated (Demo Mode — Not Enforced on Firewall)", nullable=False)
+    enforcement_status = Column(String(80), default="Simulated (Demo Mode â€” Not Enforced on Firewall)", nullable=False)
     last_error = Column(Text, nullable=True)
     updated_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
