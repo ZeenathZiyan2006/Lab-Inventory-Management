@@ -618,7 +618,7 @@ export const LoginPage: React.FC = () => {
                       required
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
-                      placeholder="e.g. Monisha Devadiga"
+                      placeholder="e.g. Thrisha K Puthran"
                       className="w-full pl-10 pr-3.5 py-2 bg-transparent text-sm text-slate-900 placeholder-slate-400 outline-none rounded-xl font-medium"
                     />
                   </div>
